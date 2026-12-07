@@ -3,7 +3,8 @@ import type { Material } from 'three'
 /**
  * Intro timeline (seconds from when the octopus appears). The screen starts black and the octopus comes into focus
  * in four overlapping phases: (1) the tentacles, one by one from the centre outwards, each from its tip in to the
- * body; (2) the lower body; (3) the upper body (mantle); (4) the eyes and the menu labels. The background follows.
+ * body; (2) the lower body; (3) the upper body (mantle); (4) the eyes, which arrived closed with the lower body, open and the menu labels
+ * appear. The background comes in alongside the upper body.
  * The 3D fades in Octopus.tsx and the CSS delays for labels and background share these.
  */
 const ARM_ORDER = [3, 2, 4, 1, 5, 0, 6, 7]
@@ -17,16 +18,17 @@ export const LOWER_BODY_START = ARMS_END - 0.8
 export const LOWER_BODY_DURATION = 1.0
 export const UPPER_BODY_START = LOWER_BODY_START + 0.55
 export const UPPER_BODY_DURATION = 1.1
-export const EYES_START = UPPER_BODY_START + 0.6
-export const EYES_DURATION = 0.9
+// The eyes arrive closed with the lower body and only open once the whole octopus is visible.
+export const EYES_OPEN_START = UPPER_BODY_START + UPPER_BODY_DURATION + 0.1
+export const EYES_OPEN_DURATION = 0.45
 const LABEL_STAGGER = 0.06
-export const BACKGROUND_START = EYES_START + 0.2
+export const BACKGROUND_START = UPPER_BODY_START + 0.8
 export const BACKGROUND_DURATION = 1.8
-export const INTRO_END = BACKGROUND_START + BACKGROUND_DURATION
+export const INTRO_END = Math.max(BACKGROUND_START + BACKGROUND_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 
 export const armStart = (arm: number) => ARMS_START + ARM_ORDER.indexOf(arm) * ARM_STAGGER
-/** Labels arrive with the eyes, in the same centre-outwards order as their tentacles. */
-export const labelDelay = (arm: number) => EYES_START + ARM_ORDER.indexOf(arm) * LABEL_STAGGER
+/** Labels arrive as the eyes open, in the same centre-outwards order as their tentacles. */
+export const labelDelay = (arm: number) => EYES_OPEN_START + 0.15 + ARM_ORDER.indexOf(arm) * LABEL_STAGGER
 
 /** 0..1 progress of a phase that starts at `start` and lasts `duration`. */
 export const progress = (time: number, start: number, duration: number) =>

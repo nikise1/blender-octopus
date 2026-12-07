@@ -21,8 +21,8 @@ import {
 import { solveCCD } from '../lib/ik'
 import {
   ARM_DURATION,
-  EYES_DURATION,
-  EYES_START,
+  EYES_OPEN_DURATION,
+  EYES_OPEN_START,
   INTRO_END,
   LOWER_BODY_DURATION,
   LOWER_BODY_START,
@@ -284,7 +284,7 @@ export function Octopus(props: OctopusProps) {
     eatArm: -1,
     gulped: false,
     done: false,
-    blinkAt: 3,
+    blinkAt: INTRO_END + 2, // no blinking until the eyes have opened
     heldArm: -1,
     heldTip: new Vector3(),
     yaw: 0,
@@ -309,7 +309,8 @@ export function Octopus(props: OctopusProps) {
     const introTime = p.reducedMotion ? INTRO_END : t
     const lowerFade = smooth(progress(introTime, LOWER_BODY_START, LOWER_BODY_DURATION))
     const upperFade = smooth(progress(introTime, UPPER_BODY_START, UPPER_BODY_DURATION))
-    introUniforms.eyeFade.value = smooth(progress(introTime, EYES_START, EYES_DURATION))
+    introUniforms.eyeFade.value = lowerFade
+    const eyesClosed = 1 - smooth(progress(introTime, EYES_OPEN_START, EYES_OPEN_DURATION))
     rig.boneFade.forEach(({ part, arm, along }, j) => {
       // Arms appear as a front travelling from the tip in to the body.
       const armFade = () => (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - (1 - along)) / 0.45
@@ -445,7 +446,7 @@ export function Octopus(props: OctopusProps) {
       }
       eye.shown.slerp(eye.node.quaternion, 1 - Math.exp(-10 * dt))
       eye.node.quaternion.copy(eye.shown)
-      eye.node.scale.y = eye.scaleY * (1 - 0.85 * Math.max(blink, gulp * 0.7))
+      eye.node.scale.y = eye.scaleY * (1 - 0.85 * Math.max(blink, gulp * 0.7, eyesClosed))
     }
 
     const influences = rig.body.morphTargetInfluences
