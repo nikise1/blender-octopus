@@ -59,6 +59,23 @@ interface Rig {
   breathe: number
 }
 
+interface RestPose {
+  quaternion: Quaternion
+  scale: Vector3
+}
+
+/**
+ * The glTF scene is cached and shared, and every frame mutates its nodes. Remounting (hot reload, StrictMode)
+ * must not mistake an animated pose for the rest pose, so the original transform is recorded once on the node.
+ */
+function restPose(node: Object3D): RestPose {
+  node.userData.restPose ??= { quaternion: node.quaternion.clone(), scale: node.scale.clone() }
+  const rest = node.userData.restPose as RestPose
+  node.quaternion.copy(rest.quaternion)
+  node.scale.copy(rest.scale)
+  return rest
+}
+
 function buildRig(scene: Object3D): Rig {
   const get = <T extends Object3D>(name: string) => {
     const node = scene.getObjectByName(name)
@@ -67,6 +84,7 @@ function buildRig(scene: Object3D): Rig {
   }
   const arms = Array.from({ length: N_ARMS }, (_, i): Arm => {
     const bones = Array.from({ length: BONES_PER_ARM }, (_, k) => get<Bone>(`T${i}_${String(k).padStart(2, '0')}`))
+    const rest = bones.map((b) => restPose(b).quaternion)
     const tip = get(`Tip_${i}`)
     const children = [...bones.slice(1), tip]
     // Two bend axes per bone, both perpendicular to the bone, for the idle sway.
@@ -78,8 +96,8 @@ function buildRig(scene: Object3D): Rig {
     })
     return {
       bones,
-      rest: bones.map((b) => b.quaternion.clone()),
-      shown: bones.map((b) => b.quaternion.clone()),
+      rest,
+      shown: rest.map((q) => q.clone()),
       axes,
       tip,
       length: children.reduce((sum, child) => sum + child.position.length(), 0),
@@ -103,13 +121,14 @@ function buildRig(scene: Object3D): Rig {
   const head = get<Bone>('Head')
   const eyes = ['Eye_L', 'Eye_R'].map((name) => {
     const node = get(name)
+    const rest = restPose(node)
     // Mesh quantization bakes a scale into the eye nodes, so blinking scales relative to it.
-    return { node, rest: node.quaternion.clone(), shown: node.quaternion.clone(), scaleY: node.scale.y }
+    return { node, rest: rest.quaternion, shown: rest.quaternion.clone(), scaleY: rest.scale.y }
   })
   return {
     arms,
     head,
-    headRest: head.quaternion.clone(),
+    headRest: restPose(head).quaternion,
     eyes,
     mouth: get('Mouth'),
     body,

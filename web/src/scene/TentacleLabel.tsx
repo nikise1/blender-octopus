@@ -18,8 +18,7 @@ export function TentacleLabel({ text, state, onSelect, onHover }: Props) {
         type="button"
         className="tentacle-label"
         data-state={state}
-        tabIndex={hidden ? -1 : 0}
-        aria-hidden={hidden}
+        inert={hidden}
         onClick={onSelect}
         onPointerEnter={() => onHover(true)}
         onPointerLeave={() => onHover(false)}
