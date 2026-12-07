@@ -19,7 +19,20 @@ import {
   SkinnedMesh,
 } from 'three'
 import { solveCCD } from '../lib/ik'
-import { ARM_DURATION, HEAD_DURATION, HEAD_START, INTRO_END, addFadeVarying, armStart, introUniforms, progress } from './intro'
+import {
+  ARM_DURATION,
+  EYES_DURATION,
+  EYES_START,
+  INTRO_END,
+  LOWER_BODY_DURATION,
+  LOWER_BODY_START,
+  UPPER_BODY_DURATION,
+  UPPER_BODY_START,
+  addFadeVarying,
+  armStart,
+  introUniforms,
+  progress,
+} from './intro'
 
 export const MODEL_URL = '/models/octopus.glb'
 export const MENU_ARMS = 7
@@ -70,7 +83,7 @@ interface Rig {
   gulp: number
   breathe: number
   /** Intro progress per fade group (arms 0-7, then the head), read by the skin shader. */
-  boneFade: { arm: number; along: number }[]
+  boneFade: ReturnType<typeof boneFadeInfo>
 }
 
 interface RestPose {
@@ -154,11 +167,12 @@ function createDepthPrepass(body: SkinnedMesh) {
   return prepass
 }
 
-/** Which arm each skeleton bone belongs to and how far along it, for the per-bone intro fade. */
+/** Which intro phase each skeleton bone belongs to (and, for arm bones, how far along the arm it is). */
 function boneFadeInfo(body: SkinnedMesh) {
   return body.skeleton.bones.map((bone) => {
     const match = /^T(\d)_(\d\d)$/.exec(bone.name)
-    return match ? { arm: Number(match[1]), along: (Number(match[2]) + 0.5) / BONES_PER_ARM } : { arm: -1, along: 0 }
+    if (match) return { part: 'arm' as const, arm: Number(match[1]), along: (Number(match[2]) + 0.5) / BONES_PER_ARM }
+    return { part: bone.name === 'Mantle' ? ('upper' as const) : ('lower' as const), arm: -1, along: 0 }
   })
 }
 
@@ -291,14 +305,16 @@ export function Octopus(props: OctopusProps) {
     raycaster.setFromCamera(pointerNdc, camera)
     camera.getWorldDirection(camDir)
 
-    // Intro: tentacles brighten one by one, then the head (see intro.ts). Reduced motion starts fully visible.
+    // Intro phases (see intro.ts): tentacles, lower body, upper body, then eyes. Reduced motion starts fully visible.
     const introTime = p.reducedMotion ? INTRO_END : t
-    const headFade = smooth(progress(introTime, HEAD_START, HEAD_DURATION))
-    introUniforms.headFade.value = headFade
-    rig.boneFade.forEach(({ arm, along }, j) => {
-      // Arms appear as a front travelling from the tip in to the body; the head, mantle and root bones fade as a whole.
+    const lowerFade = smooth(progress(introTime, LOWER_BODY_START, LOWER_BODY_DURATION))
+    const upperFade = smooth(progress(introTime, UPPER_BODY_START, UPPER_BODY_DURATION))
+    introUniforms.eyeFade.value = smooth(progress(introTime, EYES_START, EYES_DURATION))
+    rig.boneFade.forEach(({ part, arm, along }, j) => {
+      // Arms appear as a front travelling from the tip in to the body.
+      const armFade = () => (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - (1 - along)) / 0.45
       introUniforms.boneFade.value[j] =
-        arm < 0 ? headFade : smooth(Math.min(1, Math.max(0, (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - (1 - along)) / 0.45)))
+        part === 'upper' ? upperFade : part === 'lower' ? lowerFade : smooth(Math.min(1, Math.max(0, armFade())))
     })
 
     if (group.current) group.current.position.x = damp(group.current.position.x, p.shiftLeft, 3.5, dt)
