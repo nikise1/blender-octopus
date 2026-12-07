@@ -46,6 +46,10 @@ interface Arm {
   tip: Object3D
   length: number
   phase: number
+  /** Current offset of the tip towards the pointer, held still during a rollover. */
+  pull: Vector3
+  /** 0..1: how close the pointer is. Calms the idle sway so a nearby label settles instead of wandering off. */
+  calm: number
 }
 
 interface Rig {
@@ -102,6 +106,8 @@ function buildRig(scene: Object3D): Rig {
       tip,
       length: children.reduce((sum, child) => sum + child.position.length(), 0),
       phase: i * 1.7,
+      pull: new Vector3(),
+      calm: 0,
     }
   })
 
@@ -167,7 +173,7 @@ export function Octopus(props: OctopusProps) {
   useLayoutEffect(() => {
     latest.current = props
   })
-  const anim = useRef({ time: 0, eatT: 0, eatArm: -1, gulped: false, done: false, blinkAt: 3 })
+  const anim = useRef({ time: 0, eatT: 0, eatArm: -1, gulped: false, done: false, blinkAt: 3, heldArm: -1, heldTip: new Vector3() })
 
   // Negative priority: the rig is posed before drei's <Html> labels read the tip positions this frame.
   useFrame((state, delta) => {
@@ -207,10 +213,18 @@ export function Octopus(props: OctopusProps) {
     }
     const gulp = eating ? Math.max(0, Math.sin((Math.PI * (a.eatT - EAT_REACH)) / EAT_GULP)) : 0
 
-    // Head leans a little towards the pointer, applied about world axes.
+    // During a rollover the hovered label stays exactly where it is, so it can't slip out from under the cursor.
+    const rollover = eating ? -1 : (p.hovered.current ?? -1)
+    if (rollover !== a.heldArm) {
+      a.heldArm = rollover
+      if (rollover >= 0) rig.arms[rollover].tip.getWorldPosition(a.heldTip)
+    }
+
+    // The head only leans a touch towards the pointer: turning it further swings the whole ring of labels,
+    // which pushes the ones nearest the pointer away from it. The eyes do the following instead.
     const head = rig.head
-    const yaw = active ? pointerNdc.x * 0.22 : 0
-    const pitch = active ? -pointerNdc.y * 0.1 : 0
+    const yaw = active ? pointerNdc.x * 0.03 : 0
+    const pitch = active ? -pointerNdc.y * 0.03 : 0
     head.parent!.getWorldQuaternion(tmpQ2)
     tmpQ.setFromAxisAngle(UP, yaw).multiply(pitchQ.setFromAxisAngle(RIGHT, pitch + gulp * 0.12))
     tmpQ.premultiply(pitchQ.copy(tmpQ2).invert()).multiply(tmpQ2)
@@ -220,7 +234,7 @@ export function Octopus(props: OctopusProps) {
     for (const arm of rig.arms) {
       arm.bones.forEach((bone, k) => {
         bone.quaternion.copy(arm.rest[k])
-        const amp = sway * (0.035 + 0.075 * (k / (BONES_PER_ARM - 1)))
+        const amp = sway * (1 - 0.8 * arm.calm) * (0.03 + 0.045 * (k / (BONES_PER_ARM - 1)))
         const [a1, a2] = arm.axes[k]
         bone.quaternion
           .multiply(tmpQ.setFromAxisAngle(a1, amp * Math.sin(t * 0.9 + arm.phase - k * 0.55)))
@@ -248,17 +262,27 @@ export function Octopus(props: OctopusProps) {
         const curl = tmpV.copy(restTip).sub(headPos).multiplyScalar(0.55).add(headPos).addScaledVector(UP, 0.5)
         target.copy(restTip).lerp(curl, 0.7 * smooth(Math.min(1, a.eatT / 0.35)))
         hasTarget = true
-      } else if (active && i < MENU_ARMS) {
-        // The tentacle nearest the pointer on screen reaches furthest; the others lean a little.
-        ndc.copy(restTip).project(camera)
-        const d = Math.hypot((ndc.x - pointerNdc.x) * aspect, ndc.y - pointerNdc.y)
-        const isHovered = p.hovered.current === i
-        let reach = isHovered ? 0.7 : 0.06 + 0.5 * Math.exp(-((d / 0.45) ** 2))
-        if (p.phase === 'open') reach *= 0.4
-        plane.setFromNormalAndCoplanarPoint(camDir, restTip)
-        if (raycaster.ray.intersectPlane(plane, mouse)) {
-          target.copy(restTip).lerp(mouse, reach)
-          if (isHovered) target.addScaledVector(UP, 0.3)
+      } else if (i === rollover) {
+        target.copy(a.heldTip)
+        hasTarget = true
+      } else if (i < MENU_ARMS) {
+        if (rollover < 0) {
+          // A label near the pointer is drawn slightly towards it; labels further away stay put.
+          arm.pull.set(0, 0, 0)
+          let attraction = 0
+          if (active) {
+            ndc.copy(restTip).project(camera)
+            const d = Math.hypot((ndc.x - pointerNdc.x) * aspect, ndc.y - pointerNdc.y)
+            attraction = 0.35 * Math.exp(-((d / 0.32) ** 2))
+            plane.setFromNormalAndCoplanarPoint(camDir, restTip)
+            if (attraction > 0.005 && raycaster.ray.intersectPlane(plane, mouse)) {
+              arm.pull.subVectors(mouse, restTip).multiplyScalar(attraction)
+            }
+          }
+          arm.calm = damp(arm.calm, Math.min(1, attraction / 0.15), 4, dt)
+        }
+        if (arm.pull.lengthSq() > 1e-6) {
+          target.copy(restTip).add(arm.pull)
           hasTarget = true
         }
       }

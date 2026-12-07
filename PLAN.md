@@ -14,7 +14,7 @@ A 3D octopus for the portfolio site. It shows the same data as the old Flash cha
   - [`export_glb.py`](blender/export_glb.py): writes `web/public/models/octopus.glb`. It is then compressed with `gltf-transform meshopt` (1.3 MB → 261 KB). Don't use `optimize`: it prunes the `Tip_*`/`Mouth` empties and merges the eyes.
   - [`check_headless.py`](blender/check_headless.py): runs build → rig → rig → export on a scratch copy and renders rest and posed previews.
 - Web app in [`web/`](web/) (`npm install`, `npm run dev`, `npm run build`):
-  - [`scene/Octopus.tsx`](web/src/scene/Octopus.tsx): idle travelling-wave sway, mouse-follow reach with CCD IK ([`lib/ik.ts`](web/src/lib/ik.ts)), head lean, eyes that follow the pointer and blink, `Breathe` morph, and the eat sequence (arc to `Mouth`, other arms curl, `Gulp` morph plus squint).
+  - [`scene/Octopus.tsx`](web/src/scene/Octopus.tsx): idle travelling-wave sway, labels gently attracted to a nearby pointer with CCD IK ([`lib/ik.ts`](web/src/lib/ik.ts)) and held still during a rollover, eyes that follow the pointer and blink, `Breathe` morph, and the eat sequence (arc to `Mouth`, other arms curl, `Gulp` morph plus squint).
   - [`scene/TentacleLabel.tsx`](web/src/scene/TentacleLabel.tsx): drei `<Html>` buttons portalled into `Tip_0…6`. [`scene/Scene.tsx`](web/src/scene/Scene.tsx) fits the camera (higher on portrait screens), adds lights and sparkles, shifts the octopus left when the panel is open, and runs a screen-space pass that keeps labels from overlapping and inside the viewport.
   - [`ui/ContentPanel.tsx`](web/src/ui/ContentPanel.tsx): Back, breadcrumbs, submenu lists with thumbnails, video (`<video>` with mp4/webm), gallery, description, launch (popup, `_self/../x` links, `_self/es` language switch).
   - [`App.tsx`](web/src/App.tsx): routes `/:lang/:menu/...` (cookie remembers the language, unknown paths go to `/:lang`), Esc for Back, reduced motion opens items without the eat animation, and a plain nav fallback without WebGL.
@@ -110,9 +110,9 @@ glTF node names from Blender: `Octopus_Body` (skinned mesh, morphs `Gulp` and `B
 ### Movement (the "chameleon tongue" equivalent)
 
 - **Idle:** each tentacle chain gets a travelling sine wave (`angle_k = A·sin(t·ω − k·κ + phase_arm)`), with smaller amplitude near the root. The mantle breathes with the `Breathe` morph.
-- **Mouse follow:** cast the mouse onto a plane through the octopus and get a world point `M`. For each tentacle 0–6, set an IK target `lerp(restTip, M, w)`, where `w` falls off with the angle between that tentacle's direction and `M`. The nearest tentacle reaches the most, and the others lean slightly. Solve with CCD over the 10 bones, and blend with the idle wave so the tentacles never go stiff.
-- **Eyes:** `lookAt(M)` with clamped angles, and a small `Head` tilt towards the mouse.
-- **Hover:** the tentacle under the cursor lifts and curls its tip, and its label brightens.
+- **Attraction:** labels are centred on their tips. A tip near the pointer on screen is pulled towards it by up to 35% of the gap (Gaussian falloff, ~130 px radius), and its idle sway calms so it settles. Distant labels don't move. Solve with CCD over the 10 bones on top of the idle wave.
+- **Eyes:** `lookAt` the pointer with clamped angles. The head only leans a touch (turning it more swings the whole ring of labels away from the pointer).
+- **Rollover:** while a label is hovered or focused, nothing reaches for the pointer. The hovered tip is held where it was and the others keep their current pull, so the label can't slip out from under the cursor. The overlap pass never moves the hovered label. Its CSS glow brightens.
 
 ### Labels on the tentacles
 

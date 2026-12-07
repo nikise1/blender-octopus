@@ -95,11 +95,11 @@ export default function App() {
 
   const select = (arm: number) => {
     if (phase !== 'idle') return
+    hovered.current = null
     if (reducedMotion) {
       go([data.menu[arm].id])
       return
     }
-    hovered.current = null
     setGulped(false)
     setEating(arm)
   }

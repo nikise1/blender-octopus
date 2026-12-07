@@ -15,7 +15,10 @@ function panelOpenShift(widthPx: number, visibleWorldWidth: number) {
   return -(panelPx / 2 / widthPx) * visibleWorldWidth
 }
 
-/** Nudges tentacle labels apart on screen so neighbouring arms never hide each other's text, and keeps them inside the viewport. */
+/**
+ * Nudges tentacle labels apart on screen so neighbouring arms never hide each other's text, and keeps them inside
+ * the viewport. The label under the pointer (or with keyboard focus) is never moved; the others make room for it.
+ */
 function LabelLayout() {
   const offsets = useRef(new WeakMap<HTMLElement, { x: number; y: number }>())
   useFrame((_, delta) => {
@@ -24,17 +27,22 @@ function LabelLayout() {
     const boxes = [...document.querySelectorAll<HTMLElement>('.tentacle-label[data-state="shown"]')].map((el) => {
       const r = el.getBoundingClientRect()
       const prev = offsets.current.get(el) ?? { x: 0, y: 0 }
+      const fixed = el.matches(':hover') || el === document.activeElement
       const left = r.left - prev.x
-      const dx = Math.max(margin - left, Math.min(0, window.innerWidth - margin - (left + r.width)))
-      return { el, prev, left: left + dx, right: left + dx + r.width, top: r.top - prev.y, height: r.height, dx, dy: 0 }
+      const dx = fixed ? prev.x : Math.max(margin - left, Math.min(0, window.innerWidth - margin - (left + r.width)))
+      const dy = fixed ? prev.y : 0
+      return { el, prev, fixed, left: left + dx, right: left + dx + r.width, top: r.top - prev.y, height: r.height, dx, dy }
     })
     for (let iteration = 0; iteration < 4; iteration++) {
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) {
-          const [a, b] = boxes[i].top <= boxes[j].top ? [boxes[i], boxes[j]] : [boxes[j], boxes[i]]
-          if (a.left >= b.right || b.left >= a.right) continue
+          const [a, b] = boxes[i].top + boxes[i].dy <= boxes[j].top + boxes[j].dy ? [boxes[i], boxes[j]] : [boxes[j], boxes[i]]
+          if (a.left >= b.right || b.left >= a.right || (a.fixed && b.fixed)) continue
           const overlap = a.top + a.dy + a.height + gap - (b.top + b.dy)
-          if (overlap > 0) {
+          if (overlap <= 0) continue
+          if (a.fixed) b.dy += overlap
+          else if (b.fixed) a.dy -= overlap
+          else {
             a.dy -= overlap / 2
             b.dy += overlap / 2
           }
@@ -42,7 +50,9 @@ function LabelLayout() {
       }
     }
     for (const box of boxes) {
-      const next = { x: MathUtils.damp(box.prev.x, box.dx, 10, delta), y: MathUtils.damp(box.prev.y, box.dy, 10, delta) }
+      const next = box.fixed
+        ? box.prev
+        : { x: MathUtils.damp(box.prev.x, box.dx, 10, delta), y: MathUtils.damp(box.prev.y, box.dy, 10, delta) }
       offsets.current.set(box.el, next)
       box.el.style.translate = `${next.x.toFixed(1)}px ${next.y.toFixed(1)}px`
     }

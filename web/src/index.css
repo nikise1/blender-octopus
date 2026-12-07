@@ -48,7 +48,6 @@ button {
 
 /* Labels held by the tentacles */
 .tentacle-label {
-  margin-bottom: 2.6em;
   padding: 0.35em 0.9em;
   border: 1px solid var(--line);
   border-radius: 999px;
