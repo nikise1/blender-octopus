@@ -5,6 +5,10 @@ Run after rig_octopus.py, from Blender's Python Console:
 
 No animations are exported: three.js drives the bones (IK, idle sway) and the Gulp/Breathe
 shape keys at runtime. glTF is Y-up, so the octopus's front (-Y in Blender) becomes +Z.
+
+Then compress (about 1.3 MB down to 260 KB). Use `meshopt` only: `optimize` prunes the Tip_*/Mouth
+empties and merges the eyes, and the web app needs both.
+    cd web/public/models && npx @gltf-transform/cli@4 meshopt octopus.glb octopus.glb
 """
 import os
 
