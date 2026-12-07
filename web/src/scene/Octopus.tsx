@@ -1,0 +1,294 @@
+import { useGLTF } from '@react-three/drei'
+import { createPortal, useFrame } from '@react-three/fiber'
+import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  Color,
+  CubicBezierCurve3,
+  MathUtils,
+  MeshPhysicalMaterial,
+  Object3D,
+  Plane,
+  Quaternion,
+  Raycaster,
+  Vector2,
+  Vector3,
+  type Bone,
+  type SkinnedMesh,
+} from 'three'
+import { solveCCD } from '../lib/ik'
+
+export const MODEL_URL = '/models/octopus.glb'
+export const MENU_ARMS = 7
+const N_ARMS = 8
+const BONES_PER_ARM = 10
+const EAT_REACH = 0.9 // seconds for the tentacle to carry the item to the mouth
+const EAT_GULP = 0.45 // seconds of gulping before the content opens
+
+export type Phase = 'idle' | 'eating' | 'open'
+
+export interface OctopusProps {
+  phase: Phase
+  eating: number | null
+  hovered: RefObject<number | null>
+  pointer: RefObject<{ ndc: Vector2; active: boolean }>
+  reducedMotion: boolean
+  shiftLeft: number
+  onGulp: () => void
+  onEaten: () => void
+  renderLabel: (arm: number) => ReactNode
+}
+
+interface Arm {
+  bones: Bone[]
+  rest: Quaternion[]
+  shown: Quaternion[]
+  axes: [Vector3, Vector3][]
+  tip: Object3D
+  length: number
+  phase: number
+}
+
+interface Rig {
+  arms: Arm[]
+  head: Bone
+  headRest: Quaternion
+  eyes: { node: Object3D; rest: Quaternion; shown: Quaternion; scaleY: number }[]
+  mouth: Object3D
+  body: SkinnedMesh
+  gulp: number
+  breathe: number
+}
+
+function buildRig(scene: Object3D): Rig {
+  const get = <T extends Object3D>(name: string) => {
+    const node = scene.getObjectByName(name)
+    if (!node) throw new Error(`${MODEL_URL} has no node called ${name}`)
+    return node as T
+  }
+  const arms = Array.from({ length: N_ARMS }, (_, i): Arm => {
+    const bones = Array.from({ length: BONES_PER_ARM }, (_, k) => get<Bone>(`T${i}_${String(k).padStart(2, '0')}`))
+    const tip = get(`Tip_${i}`)
+    const children = [...bones.slice(1), tip]
+    // Two bend axes per bone, both perpendicular to the bone, for the idle sway.
+    const axes = children.map((child): [Vector3, Vector3] => {
+      const dir = child.position.clone().normalize()
+      const ref = Math.abs(dir.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0)
+      const a = new Vector3().crossVectors(dir, ref).normalize()
+      return [a, new Vector3().crossVectors(dir, a).normalize()]
+    })
+    return {
+      bones,
+      rest: bones.map((b) => b.quaternion.clone()),
+      shown: bones.map((b) => b.quaternion.clone()),
+      axes,
+      tip,
+      length: children.reduce((sum, child) => sum + child.position.length(), 0),
+      phase: i * 1.7,
+    }
+  })
+
+  const body = get<SkinnedMesh>('Octopus_Body')
+  body.frustumCulled = false // skinned arms move well outside the rest-pose bounds
+  body.material = new MeshPhysicalMaterial({
+    color: new Color('#8c3ea8'),
+    roughness: 0.5,
+    sheen: 1,
+    sheenColor: new Color('#ff9be8'),
+    sheenRoughness: 0.35,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.6,
+    emissive: new Color('#2b0638'),
+  })
+  const morphs = body.morphTargetDictionary ?? {}
+  const head = get<Bone>('Head')
+  const eyes = ['Eye_L', 'Eye_R'].map((name) => {
+    const node = get(name)
+    // Mesh quantization bakes a scale into the eye nodes, so blinking scales relative to it.
+    return { node, rest: node.quaternion.clone(), shown: node.quaternion.clone(), scaleY: node.scale.y }
+  })
+  return {
+    arms,
+    head,
+    headRest: head.quaternion.clone(),
+    eyes,
+    mouth: get('Mouth'),
+    body,
+    gulp: morphs.Gulp ?? -1,
+    breathe: morphs.Breathe ?? -1,
+  }
+}
+
+const UP = new Vector3(0, 1, 0)
+const RIGHT = new Vector3(1, 0, 0)
+const toCam = new Vector3()
+const pitchQ = new Quaternion()
+const tmpQ = new Quaternion()
+const tmpQ2 = new Quaternion()
+const tmpV = new Vector3()
+const restTip = new Vector3()
+const target = new Vector3()
+const mouse = new Vector3()
+const camDir = new Vector3()
+const headPos = new Vector3()
+const mouthPos = new Vector3()
+const rootPos = new Vector3()
+const ndc = new Vector3()
+const plane = new Plane()
+const raycaster = new Raycaster()
+const arc = new CubicBezierCurve3(new Vector3(), new Vector3(), new Vector3(), new Vector3())
+
+const damp = (from: number, to: number, rate: number, dt: number) => MathUtils.lerp(from, to, 1 - Math.exp(-rate * dt))
+const smooth = (x: number) => x * x * (3 - 2 * x)
+
+export function Octopus(props: OctopusProps) {
+  const { scene } = useGLTF(MODEL_URL)
+  const rig = useMemo(() => buildRig(scene), [scene])
+  const group = useRef<Object3D>(null)
+  const latest = useRef(props)
+  useLayoutEffect(() => {
+    latest.current = props
+  })
+  const anim = useRef({ time: 0, eatT: 0, eatArm: -1, gulped: false, done: false, blinkAt: 3 })
+
+  // Negative priority: the rig is posed before drei's <Html> labels read the tip positions this frame.
+  useFrame((state, delta) => {
+    const p = latest.current
+    const a = anim.current
+    const dt = Math.min(delta, 1 / 20)
+    const { camera } = state
+    a.time += dt
+    const t = a.time
+    const sway = p.reducedMotion ? 0 : 1
+    const { ndc: pointerNdc, active } = p.pointer.current
+    const aspect = state.size.width / state.size.height
+    raycaster.setFromCamera(pointerNdc, camera)
+    camera.getWorldDirection(camDir)
+
+    if (group.current) group.current.position.x = damp(group.current.position.x, p.shiftLeft, 3.5, dt)
+
+    // Eat sequence bookkeeping: capture where the chosen tip starts, then run the clock.
+    if (p.eating !== null && a.eatArm !== p.eating) {
+      a.eatArm = p.eating
+      a.eatT = 0
+      a.gulped = false
+      a.done = false
+      rig.arms[p.eating].tip.getWorldPosition(arc.v0)
+    } else if (p.eating === null) {
+      a.eatArm = -1
+    }
+    const eating = a.eatArm >= 0
+    if (eating) a.eatT += dt
+    if (eating && !a.gulped && a.eatT >= EAT_REACH) {
+      a.gulped = true
+      p.onGulp()
+    }
+    if (eating && !a.done && a.eatT >= EAT_REACH + EAT_GULP) {
+      a.done = true
+      p.onEaten()
+    }
+    const gulp = eating ? Math.max(0, Math.sin((Math.PI * (a.eatT - EAT_REACH)) / EAT_GULP)) : 0
+
+    // Head leans a little towards the pointer, applied about world axes.
+    const head = rig.head
+    const yaw = active ? pointerNdc.x * 0.22 : 0
+    const pitch = active ? -pointerNdc.y * 0.1 : 0
+    head.parent!.getWorldQuaternion(tmpQ2)
+    tmpQ.setFromAxisAngle(UP, yaw).multiply(pitchQ.setFromAxisAngle(RIGHT, pitch + gulp * 0.12))
+    tmpQ.premultiply(pitchQ.copy(tmpQ2).invert()).multiply(tmpQ2)
+    head.quaternion.copy(rig.headRest).premultiply(tmpQ)
+
+    // Start every arm from its rest pose plus a travelling wave, then let IK pull it towards a target.
+    for (const arm of rig.arms) {
+      arm.bones.forEach((bone, k) => {
+        bone.quaternion.copy(arm.rest[k])
+        const amp = sway * (0.035 + 0.075 * (k / (BONES_PER_ARM - 1)))
+        const [a1, a2] = arm.axes[k]
+        bone.quaternion
+          .multiply(tmpQ.setFromAxisAngle(a1, amp * Math.sin(t * 0.9 + arm.phase - k * 0.55)))
+          .multiply(tmpQ.setFromAxisAngle(a2, amp * 0.7 * Math.sin(t * 0.65 + arm.phase * 1.3 - k * 0.45)))
+      })
+    }
+    group.current?.updateMatrixWorld(true)
+    rig.mouth.getWorldPosition(mouthPos)
+    head.getWorldPosition(headPos)
+    toCam.copy(camDir).negate()
+
+    rig.arms.forEach((arm, i) => {
+      arm.tip.getWorldPosition(restTip)
+      let follow = 7
+      let hasTarget = false
+      if (eating && i === a.eatArm) {
+        // The chosen tentacle carries its item along an arc up and over into the mouth.
+        arc.v3.copy(mouthPos).addScaledVector(toCam, 0.12)
+        arc.v1.copy(arc.v0).addScaledVector(UP, 1.3).addScaledVector(toCam, 0.8)
+        arc.v2.copy(arc.v3).addScaledVector(UP, 0.9).addScaledVector(toCam, 1.1)
+        arc.getPoint(smooth(Math.min(1, a.eatT / EAT_REACH)), target)
+        follow = 14
+        hasTarget = true
+      } else if (eating && i < MENU_ARMS) {
+        const curl = tmpV.copy(restTip).sub(headPos).multiplyScalar(0.55).add(headPos).addScaledVector(UP, 0.5)
+        target.copy(restTip).lerp(curl, 0.7 * smooth(Math.min(1, a.eatT / 0.35)))
+        hasTarget = true
+      } else if (active && i < MENU_ARMS) {
+        // The tentacle nearest the pointer on screen reaches furthest; the others lean a little.
+        ndc.copy(restTip).project(camera)
+        const d = Math.hypot((ndc.x - pointerNdc.x) * aspect, ndc.y - pointerNdc.y)
+        const isHovered = p.hovered.current === i
+        let reach = isHovered ? 0.7 : 0.06 + 0.5 * Math.exp(-((d / 0.45) ** 2))
+        if (p.phase === 'open') reach *= 0.4
+        plane.setFromNormalAndCoplanarPoint(camDir, restTip)
+        if (raycaster.ray.intersectPlane(plane, mouse)) {
+          target.copy(restTip).lerp(mouse, reach)
+          if (isHovered) target.addScaledVector(UP, 0.3)
+          hasTarget = true
+        }
+      }
+      if (hasTarget) {
+        arm.bones[0].getWorldPosition(rootPos)
+        const maxReach = arm.length * 0.92
+        if (target.distanceTo(rootPos) > maxReach) target.sub(rootPos).setLength(maxReach).add(rootPos)
+        solveCCD(arm.bones, arm.tip, target, eating && i === a.eatArm ? 10 : 5, 0.22)
+      }
+      const blend = 1 - Math.exp(-follow * dt)
+      arm.bones.forEach((bone, k) => {
+        arm.shown[k].slerp(bone.quaternion, blend)
+        bone.quaternion.copy(arm.shown[k])
+      })
+    })
+
+    // Eyes follow the pointer (or look at the viewer), blink now and then, and squint while gulping.
+    if (t > a.blinkAt + 0.14) a.blinkAt = t + 2.5 + Math.random() * 4
+    const blink = t > a.blinkAt ? Math.sin((Math.PI * (t - a.blinkAt)) / 0.14) : 0
+    group.current?.updateMatrixWorld(true)
+    for (const eye of rig.eyes) {
+      eye.node.getWorldPosition(tmpV)
+      const look = active ? raycaster.ray.at(Math.max(1, camera.position.distanceTo(tmpV) - 3), mouse) : camera.position
+      eye.node.quaternion.copy(eye.rest)
+      eye.node.lookAt(look)
+      if (eye.rest.angleTo(eye.node.quaternion) > 0.5) {
+        tmpQ.copy(eye.node.quaternion)
+        eye.node.quaternion.copy(eye.rest).rotateTowards(tmpQ, 0.5)
+      }
+      eye.shown.slerp(eye.node.quaternion, 1 - Math.exp(-10 * dt))
+      eye.node.quaternion.copy(eye.shown)
+      eye.node.scale.y = eye.scaleY * (1 - 0.85 * Math.max(blink, gulp * 0.7))
+    }
+
+    const influences = rig.body.morphTargetInfluences
+    if (influences) {
+      if (rig.gulp >= 0) influences[rig.gulp] = gulp
+      if (rig.breathe >= 0) influences[rig.breathe] = p.reducedMotion ? 0.3 : 0.5 + 0.5 * Math.sin(t * 1.3)
+    }
+  }, -1)
+
+  return (
+    <group ref={group}>
+      <primitive object={scene} />
+      {rig.arms.slice(0, MENU_ARMS).map((arm, i) => (
+        <Fragment key={i}>{createPortal(props.renderLabel(i), arm.tip)}</Fragment>
+      ))}
+    </group>
+  )
+}
+
+useGLTF.preload(MODEL_URL)

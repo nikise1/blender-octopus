@@ -2,35 +2,46 @@
 
 A 3D octopus for the portfolio site. It shows the same data as the old Flash chameleon site (`data/data.json`). The model is made in Blender and exported to three.js (React Three Fiber). Seven of its eight tentacles each hold one top-level menu item and reach towards the mouse. Clicking one makes the octopus eat it, and then that menu or content is shown.
 
-## Status (paused 2026-12-04)
+## Status (2026-12-07)
 
-**Done:**
+**Done (milestones 1–8):**
 
 - Studied both references (notes below) and the data and asset URL conventions.
-- Decisions:
-  - Web stack: **Vite + React + TypeScript + @react-three/fiber + drei**.
-  - Labels: **HTML text labels** at the tentacle tips.
-  - After eating: the **octopus moves left and a panel slides in on the right**, like the chameleon site.
-- Wrote and tested three Blender scripts in [`blender/`](blender/). They have only been tested headless on a scratch copy and have **not been applied to `octopus.blend` yet**:
-  - [`build_octopus.py`](blender/build_octopus.py): one fused, voxel-remeshed body (mantle, head, eye bumps, 8 curling arms), 2 eyes with pupils, and materials `Skin`, `EyeWhite` and `Pupil`. It stores each arm's centreline on the body for the rig script.
-  - [`rig_octopus.py`](blender/rig_octopus.py): `Octopus_Rig` with 83 bones: `Root`, `Head`, `Mantle`, and `T0_00…T7_09` (8 arms × 10 bones). Distance-based skin weights leave 0 vertices unweighted. Shape keys `Gulp` and `Breathe`. Eyes are parented to `Head`. Empties `Tip_0…Tip_7` sit on the arm tips and `Mouth` on the head.
-  - [`export_glb.py`](blender/export_glb.py): exports `//web/public/models/octopus.glb` (relative to the .blend) with skin and morphs, no animations. Headless result: 1.3 MB, about 37k triangles.
-  - [`check_headless.py`](blender/check_headless.py): runs build → rig → rig (checks that re-running is safe) → export on a scratch copy. It prints checks and renders a rest pose and a posed one.
-- `octopus.blend` is unchanged. It still holds only Camera and Light.
+- Decisions: **Vite + React + TypeScript + @react-three/fiber + drei**, **HTML text labels** at the tentacle tips, and after eating the **octopus moves left while a panel slides in on the right**.
+- Blender scripts in [`blender/`](blender/), applied to `octopus.blend` (previous version kept as `octopus.blend1`):
+  - [`build_octopus.py`](blender/build_octopus.py): one fused, voxel-remeshed body (mantle, head, eye bumps, 8 curling arms), 2 eyes with pupils, materials `Skin`, `EyeWhite`, `Pupil`.
+  - [`rig_octopus.py`](blender/rig_octopus.py): `Octopus_Rig`, 83 bones (`Root`, `Head`, `Mantle`, `T0_00…T7_09`), distance-based weights, shape keys `Gulp` and `Breathe`, empties `Tip_0…Tip_7` and `Mouth`.
+  - [`export_glb.py`](blender/export_glb.py): writes `web/public/models/octopus.glb`. It is then compressed with `gltf-transform meshopt` (1.3 MB → 261 KB). Don't use `optimize`: it prunes the `Tip_*`/`Mouth` empties and merges the eyes.
+  - [`check_headless.py`](blender/check_headless.py): runs build → rig → rig → export on a scratch copy and renders rest and posed previews.
+- Web app in [`web/`](web/) (`npm install`, `npm run dev`, `npm run build`):
+  - [`scene/Octopus.tsx`](web/src/scene/Octopus.tsx): idle travelling-wave sway, mouse-follow reach with CCD IK ([`lib/ik.ts`](web/src/lib/ik.ts)), head lean, eyes that follow the pointer and blink, `Breathe` morph, and the eat sequence (arc to `Mouth`, other arms curl, `Gulp` morph plus squint).
+  - [`scene/TentacleLabel.tsx`](web/src/scene/TentacleLabel.tsx): drei `<Html>` buttons portalled into `Tip_0…6`. [`scene/Scene.tsx`](web/src/scene/Scene.tsx) fits the camera (higher on portrait screens), adds lights and sparkles, shifts the octopus left when the panel is open, and runs a screen-space pass that keeps labels from overlapping and inside the viewport.
+  - [`ui/ContentPanel.tsx`](web/src/ui/ContentPanel.tsx): Back, breadcrumbs, submenu lists with thumbnails, video (`<video>` with mp4/webm), gallery, description, launch (popup, `_self/../x` links, `_self/es` language switch).
+  - [`App.tsx`](web/src/App.tsx): routes `/:lang/:menu/...` (cookie remembers the language, unknown paths go to `/:lang`), Esc for Back, reduced motion opens items without the eat animation, and a plain nav fallback without WebGL.
+- Verified with headless Chromium (Playwright, 1400×850 and 390×844): mouse at 3 positions gives different poses; hover → click Games → eat → `/en/games` → Whiplash detail → Esc ×2 back to idle with all labels; deep link `/en/art/install/spark` plays the video; Tab/Enter with reduced motion; language switch and cookie; unknown path redirect; no console errors; ~120 fps.
 
-**Blocked:** running the scripts in the Blender UI. Blender's focus guard rejected the Computer Use keystrokes (typing and Return into the Python Console).
+## How Blender changes are applied
 
-## Next steps (resume here)
+Computer Use actions report success but don't reach Blender's Python Console: Blender sends keys to the area under the real mouse pointer. So scripts are applied headless to the working file, and Blender is then reloaded with **File > Revert**:
 
-1. **Apply the scripts in Blender (milestones 1–2).** Ask the user to click into the Python Console in the Scripting tab and leave the mouse and keyboard alone. Then run these one at a time, taking a screenshot after each:
-   ```python
-   exec(open("/Users/sehminik/test/blender-octopus/blender/build_octopus.py").read())
-   exec(open("/Users/sehminik/test/blender-octopus/blender/rig_octopus.py").read())
-   bpy.ops.wm.save_mainfile()
-   ```
-   Check that the Outliner shows the `Octopus` collection: `Octopus_Body`, `Eye_L`, `Eye_R`, `Octopus_Rig`, `Tip_0…7` and `Mouth`. The console should print `Octopus built: …` and `Octopus rigged: 83 bones…`. Then commit `octopus.blend` along with `blender/` and `PLAN.md`.
-2. **Export (milestone 3):** run `exec(open(".../blender/export_glb.py").read())`. Then compress it with `npx @gltf-transform/cli optimize web/public/models/octopus.glb web/public/models/octopus.glb --compress meshopt` (target under 1 MB).
-3. **Web scaffold (milestone 4 onwards):** see Part 2.
+```sh
+cp octopus.blend octopus.blend1   # backup, ignored by git
+/Applications/Blender.app/Contents/MacOS/Blender -b octopus.blend --python-expr "
+import bpy
+R='$PWD/blender/'
+for s in ('build_octopus', 'rig_octopus'): exec(open(R + s + '.py').read())
+bpy.ops.wm.save_mainfile()
+exec(open(R + 'export_glb.py').read())"
+cd web/public/models && npx @gltf-transform/cli@4 meshopt octopus.glb octopus.glb
+```
+
+Make sure Blender has no unsaved changes first (no `*` in its title), or they'd be lost on revert.
+
+## Next steps (ideas)
+
+- Bubbles from the mouth on the gulp, and suckers on the underside of arms 0–6.
+- Imogen-style polish: fresnel rim shader, depth of field, and a camera move per menu.
+- Code-split three/drei (the JS bundle is about 360 KB gzipped) and add an SPA fallback on the host so deep links work in production.
 
 To check script changes without touching the working file:
 
@@ -132,11 +143,11 @@ glTF node names from Blender: `Octopus_Body` (skinned mesh, morphs `Gulp` and `B
 
 | # | Milestone | Check | State |
 |---|-----------|-------|-------|
-| 1 | Mesh built in Blender | Viewport screenshot, 8 tentacles, saved | Script ready, not applied |
-| 2 | Rig, weights, shape keys, tips | Pose test, reset, saved, commit `.blend` | Script ready, not applied |
-| 3 | GLB exported and compressed | Loads in three.js, bones and morphs present, under 1 MB | Script ready |
-| 4 | Web scaffold and scene | `npm run dev`, browser screenshot | — |
-| 5 | Idle, mouse follow, eyes | Mouse at 3 positions gives different poses | — |
-| 6 | 7 labels from data.json | Labels follow the tips, 8th tentacle bare | — |
-| 7 | Eat, panel, Back, i18n, routes | Every top-level item works; `/en/art/install/spark` plays the video | — |
-| 8 | Reduced motion, keyboard, touch, perf | Tab/Enter works, GLB under 1 MB, steady 60fps | — |
+| 1 | Mesh built in Blender | Viewport screenshot, 8 tentacles, saved | Done |
+| 2 | Rig, weights, shape keys, tips | Pose test, reset, saved, commit `.blend` | Done |
+| 3 | GLB exported and compressed | Loads in three.js, bones and morphs present, under 1 MB | Done (261 KB) |
+| 4 | Web scaffold and scene | `npm run dev`, browser screenshot | Done |
+| 5 | Idle, mouse follow, eyes | Mouse at 3 positions gives different poses | Done |
+| 6 | 7 labels from data.json | Labels follow the tips, 8th tentacle bare | Done |
+| 7 | Eat, panel, Back, i18n, routes | Every top-level item works; `/en/art/install/spark` plays the video | Done |
+| 8 | Reduced motion, keyboard, touch, perf | Tab/Enter works, GLB under 1 MB, steady 60fps | Done |

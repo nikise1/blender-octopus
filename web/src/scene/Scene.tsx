@@ -1,0 +1,83 @@
+import { Sparkles } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useLayoutEffect, useRef } from 'react'
+import { MathUtils, type PerspectiveCamera } from 'three'
+import { Octopus, type OctopusProps } from './Octopus'
+
+const LOOK_AT_Y = 0.9
+const PANEL_MAX_PX = 560
+const PANEL_VW = 0.48
+const NARROW_PX = 760 // below this the panel covers the screen, so the octopus stays centred
+
+function panelOpenShift(widthPx: number, visibleWorldWidth: number) {
+  if (widthPx < NARROW_PX) return 0
+  const panelPx = Math.min(PANEL_MAX_PX, widthPx * PANEL_VW)
+  return -(panelPx / 2 / widthPx) * visibleWorldWidth
+}
+
+/** Nudges tentacle labels apart on screen so neighbouring arms never hide each other's text, and keeps them inside the viewport. */
+function LabelLayout() {
+  const offsets = useRef(new WeakMap<HTMLElement, { x: number; y: number }>())
+  useFrame((_, delta) => {
+    const gap = 4
+    const margin = 6
+    const boxes = [...document.querySelectorAll<HTMLElement>('.tentacle-label[data-state="shown"]')].map((el) => {
+      const r = el.getBoundingClientRect()
+      const prev = offsets.current.get(el) ?? { x: 0, y: 0 }
+      const left = r.left - prev.x
+      const dx = Math.max(margin - left, Math.min(0, window.innerWidth - margin - (left + r.width)))
+      return { el, prev, left: left + dx, right: left + dx + r.width, top: r.top - prev.y, height: r.height, dx, dy: 0 }
+    })
+    for (let iteration = 0; iteration < 4; iteration++) {
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = boxes[i].top <= boxes[j].top ? [boxes[i], boxes[j]] : [boxes[j], boxes[i]]
+          if (a.left >= b.right || b.left >= a.right) continue
+          const overlap = a.top + a.dy + a.height + gap - (b.top + b.dy)
+          if (overlap > 0) {
+            a.dy -= overlap / 2
+            b.dy += overlap / 2
+          }
+        }
+      }
+    }
+    for (const box of boxes) {
+      const next = { x: MathUtils.damp(box.prev.x, box.dx, 10, delta), y: MathUtils.damp(box.prev.y, box.dy, 10, delta) }
+      offsets.current.set(box.el, next)
+      box.el.style.translate = `${next.x.toFixed(1)}px ${next.y.toFixed(1)}px`
+    }
+  })
+  return null
+}
+
+export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera
+  const { width, height } = useThree((s) => s.size)
+  const aspect = width / height
+  const portrait = aspect < 1
+  const halfFov = MathUtils.degToRad(camera.fov / 2)
+  // World units that must stay visible across: arm span plus labels (tighter on phones, where labels can stack).
+  const fitWidth = portrait ? 6.4 : 8
+  const distance = Math.max(9, fitWidth / 2 / (Math.tan(halfFov) * aspect))
+  const visibleWidth = 2 * Math.tan(halfFov) * distance * aspect
+  // A higher camera on tall screens spreads the ring of tips (and their labels) out vertically.
+  const elevation = MathUtils.degToRad(portrait ? 38 : 16)
+
+  useLayoutEffect(() => {
+    camera.position.set(0, LOOK_AT_Y + Math.sin(elevation) * distance, Math.cos(elevation) * distance)
+    camera.lookAt(0, LOOK_AT_Y, 0)
+    camera.updateProjectionMatrix()
+  }, [camera, distance, elevation])
+
+  return (
+    <>
+      <hemisphereLight args={['#f3c6ff', '#1a0626', 0.9]} />
+      <directionalLight position={[3, 6, 6]} intensity={2.2} color="#fff0fb" />
+      <pointLight position={[-3, 3, -3]} intensity={30} color="#ff5fd2" />
+      <pointLight position={[3, 1, -2]} intensity={18} color="#7c5cff" />
+      <Sparkles count={70} scale={[14, 8, 8]} position={[0, 2, -1]} size={2.2} speed={0.25} opacity={0.5} color="#f0c8ff" />
+      <Octopus {...props} shiftLeft={props.phase === 'open' ? panelOpenShift(width, visibleWidth) : 0} />
+      <LabelLayout />
+    </>
+  )
+}

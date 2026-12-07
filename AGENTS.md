@@ -14,6 +14,12 @@
 - Useful shortcuts in the 3D viewport: `F3` opens operator search and `F9` reopens the last operator's settings.
 - Blender often blocks automated input with "user input detected" or "focus guard" errors. Read the UI state again, wait, or ask the user to stop using Blender, then retry once.
 - Ask the user before deleting objects.
+- Computer Use input often reports success without reaching Blender, which sends keys to the area under the real mouse pointer. If a typed command doesn't show in the console, apply the `blender/*.py` scripts headless to `octopus.blend` instead (see "How Blender changes are applied" in `PLAN.md`), then ask the user to use File > Revert in Blender.
+
+## Web
+
+- The site lives in `web/` (Vite, React, React Three Fiber). Run `npm run dev` to develop and `npm run build` to type-check and build.
+- After exporting `web/public/models/octopus.glb`, compress it with `npx @gltf-transform/cli@4 meshopt`, not `optimize`, which drops the `Tip_*` and `Mouth` empties the app needs.
 
 ## Saving
 
