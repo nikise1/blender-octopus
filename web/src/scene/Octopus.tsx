@@ -296,9 +296,9 @@ export function Octopus(props: OctopusProps) {
     const headFade = smooth(progress(introTime, HEAD_START, HEAD_DURATION))
     introUniforms.headFade.value = headFade
     rig.boneFade.forEach(({ arm, along }, j) => {
-      // Arms appear as a front travelling from root to tip; the head, mantle and root bones fade as a whole.
+      // Arms appear as a front travelling from the tip in to the body; the head, mantle and root bones fade as a whole.
       introUniforms.boneFade.value[j] =
-        arm < 0 ? headFade : smooth(Math.min(1, Math.max(0, (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - along) / 0.45)))
+        arm < 0 ? headFade : smooth(Math.min(1, Math.max(0, (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - (1 - along)) / 0.45)))
     })
 
     if (group.current) group.current.position.x = damp(group.current.position.x, p.shiftLeft, 3.5, dt)
