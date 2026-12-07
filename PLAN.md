@@ -1,0 +1,142 @@
+# Octopus menu — plan
+
+A 3D octopus for the portfolio site. It shows the same data as the old Flash chameleon site (`data/data.json`). The model is made in Blender and exported to three.js (React Three Fiber). Seven of its eight tentacles each hold one top-level menu item and reach towards the mouse. Clicking one makes the octopus eat it, and then that menu or content is shown.
+
+## Status (paused 2026-12-04)
+
+**Done:**
+
+- Studied both references (notes below) and the data and asset URL conventions.
+- Decisions:
+  - Web stack: **Vite + React + TypeScript + @react-three/fiber + drei**.
+  - Labels: **HTML text labels** at the tentacle tips.
+  - After eating: the **octopus moves left and a panel slides in on the right**, like the chameleon site.
+- Wrote and tested three Blender scripts in [`blender/`](blender/). They have only been tested headless on a scratch copy and have **not been applied to `octopus.blend` yet**:
+  - [`build_octopus.py`](blender/build_octopus.py): one fused, voxel-remeshed body (mantle, head, eye bumps, 8 curling arms), 2 eyes with pupils, and materials `Skin`, `EyeWhite` and `Pupil`. It stores each arm's centreline on the body for the rig script.
+  - [`rig_octopus.py`](blender/rig_octopus.py): `Octopus_Rig` with 83 bones: `Root`, `Head`, `Mantle`, and `T0_00…T7_09` (8 arms × 10 bones). Distance-based skin weights leave 0 vertices unweighted. Shape keys `Gulp` and `Breathe`. Eyes are parented to `Head`. Empties `Tip_0…Tip_7` sit on the arm tips and `Mouth` on the head.
+  - [`export_glb.py`](blender/export_glb.py): exports `//web/public/models/octopus.glb` (relative to the .blend) with skin and morphs, no animations. Headless result: 1.3 MB, about 37k triangles.
+  - [`check_headless.py`](blender/check_headless.py): runs build → rig → rig (checks that re-running is safe) → export on a scratch copy. It prints checks and renders a rest pose and a posed one.
+- `octopus.blend` is unchanged. It still holds only Camera and Light.
+
+**Blocked:** running the scripts in the Blender UI. Blender's focus guard rejected the Computer Use keystrokes (typing and Return into the Python Console).
+
+## Next steps (resume here)
+
+1. **Apply the scripts in Blender (milestones 1–2).** Ask the user to click into the Python Console in the Scripting tab and leave the mouse and keyboard alone. Then run these one at a time, taking a screenshot after each:
+   ```python
+   exec(open("/Users/sehminik/test/blender-octopus/blender/build_octopus.py").read())
+   exec(open("/Users/sehminik/test/blender-octopus/blender/rig_octopus.py").read())
+   bpy.ops.wm.save_mainfile()
+   ```
+   Check that the Outliner shows the `Octopus` collection: `Octopus_Body`, `Eye_L`, `Eye_R`, `Octopus_Rig`, `Tip_0…7` and `Mouth`. The console should print `Octopus built: …` and `Octopus rigged: 83 bones…`. Then commit `octopus.blend` along with `blender/` and `PLAN.md`.
+2. **Export (milestone 3):** run `exec(open(".../blender/export_glb.py").read())`. Then compress it with `npx @gltf-transform/cli optimize web/public/models/octopus.glb web/public/models/octopus.glb --compress meshopt` (target under 1 MB).
+3. **Web scaffold (milestone 4 onwards):** see Part 2.
+
+To check script changes without touching the working file:
+
+```sh
+cp octopus.blend /tmp/oct_check.blend
+/Applications/Blender.app/Contents/MacOS/Blender -b /tmp/oct_check.blend \
+  --python blender/check_headless.py -- "$PWD" /tmp/oct_check
+# then look at /tmp/oct_check_rest.png and /tmp/oct_check_posed.png
+```
+
+## What the references do
+
+**imogen.imagino.com** (after "Enter"): a soft, glowing purple octopus with large eyes fills the page. Scrolling moves the camera to a new framing for each section (full body, close-up of the suckers through a water line, head in profile). It has gentle idle movement, floating particles, and a purple-to-magenta gradient.
+
+**nikart.co.uk/fl** (Ruffle/Flash, 750×500, loads `/content/json/data.json`): a chameleon sits on a branch, and its head and curling red tongue follow the cursor. Seven dragonflies each carry one top-level menu label. Clicking a label makes the chameleon shoot out its tongue and eat that dragonfly. The other dragonflies fly away, and the submenu slides in on the right: a list of titles with thumbnails, plus "< Back". The head and tongue keep tracking the mouse the whole time.
+
+## Data (`data/data.json`)
+
+- Root `menu` has **7 items**: Featured Projects, Websites, Games, 3D, Design & Motion, Art, Contact & Español. They go on tentacles 0–6, left to right across the front. Tentacle 7 (back-centre, mostly hidden behind the body) has no label.
+- `type`: `men` is a submenu (Art is nested 3 levels: art → install/vidart → videos). `vid` is a video, `web` is a site with a launch link and optional `pop` window spec, `tex` is text plus a gallery, and `ima` is a gallery only.
+- `title`, `desc`, `url` and `launch` are either a plain string or `{en, es}`. Use one `t(value, lang)` helper for all of them. `other.*` holds UI strings (Back, video quality).
+- Asset conventions (checked against the live site):
+  - Thumbnail: `https://www.nikart.co.uk/content/img/<id>.jpg` (CORS `*`, so it works as a WebGL texture).
+  - Gallery: `…/content/img/<id>_<n>.jpg`, with `n = 1..imgs`.
+  - Video: `https://static.nikart.co.uk/video_h264/<id>.mp4` and `…/video_webm/<id>.webm`. There's no CORS header, so play videos in an HTML `<video>` only, never as a texture.
+  - Special case: the language item's `url` is `_self/es` / `_self/en`. Treat it as a language switch, not a link.
+- Routes mirror the current site (`/en/art/install/spark`). Each route deep-links to the content with the octopus "already fed".
+
+## Part 1 — Blender model (`octopus.blend`)
+
+Follow AGENTS.md: drive Blender's UI with Computer Use through the Python Console in the Scripting workspace. The scripts live in the repo, and each one runs with a single `exec(open(...).read())` line. All of them are safe to re-run and only replace objects in the `Octopus` collection that they own.
+
+- **Orientation:** Blender is Z-up and the octopus faces **-Y**. In glTF this becomes Y-up with the octopus facing **+Z**, towards a default three.js camera.
+- **Arms:** angles `135° + 45°·i` for arms 0–6 (back-left, around the front, to back-right), and arm 7 at 90° (back). Each arm is a Bezier curve with bevel and taper, falling out and down with the tip curling up.
+- **Body:** head, mantle (tilted back), eye bumps and arms are merged and then voxel-remeshed (0.024) into one organic skin. It is smoothed, then decimated (0.28).
+- **Rig:** each vertex follows its nearest bone. Distances are normalised by the arm/body radius and only arms within ±40° are considered, so neighbouring arms don't drag each other. Weights blend linearly across joints.
+- **Not exported:** animations. All movement is procedural in three.js.
+- **Possible later improvements:** suckers on the underside of arms 0–6, a squint/blink (eyelids or eye scale in three.js), and a lower triangle count if performance needs it.
+
+Save after each step (`bpy.ops.wm.save_mainfile()`). Commit `octopus.blend` at the milestones.
+
+## Part 2 — Web (React Three Fiber)
+
+Stack: **Vite + React + TypeScript + @react-three/fiber + @react-three/drei** (`useGLTF`, `<Html>` for labels). Per-frame bone work stays imperative inside `useFrame` (mutate bones directly, no React state per frame).
+
+```
+web/
+  index.html
+  public/models/octopus.glb
+  src/
+    main.tsx                 React root, router
+    App.tsx                  <Canvas> + overlay panel; state: lang, path (menu stack), phase (idle|eating|open)
+    scene/Scene.tsx          camera rig (eases octopus to left third when open), lights, gradient bg, particles
+    scene/Octopus.tsx        useGLTF, find bones/tips/Mouth; useFrame: idle wave + CCD IK + eye lookAt + gulp morph
+    scene/TentacleLabel.tsx  drei <Html> button anchored to Tip_i; hover/click -> eat(i)
+    lib/ik.ts                CCD solver for a bone chain
+    lib/eat.ts               eat sequence timeline (arc to Mouth, recoil others, gulp)
+    ui/ContentPanel.tsx      men list | vid | web/tex | ima views, breadcrumbs, Back
+    lib/router.ts            /:lang/:menu/:sub/:item <-> state (react-router)
+    lib/i18n.ts              t(value, lang), language cookie
+  (data: import ../data/data.json at build time so there is one source of truth)
+```
+
+glTF node names from Blender: `Octopus_Body` (skinned mesh, morphs `Gulp` and `Breathe`), bones `Root`, `Head`, `Mantle` and `T{arm}_{00..09}`, plus `Eye_L`, `Eye_R`, `Tip_0…Tip_7` and `Mouth`.
+
+### Movement (the "chameleon tongue" equivalent)
+
+- **Idle:** each tentacle chain gets a travelling sine wave (`angle_k = A·sin(t·ω − k·κ + phase_arm)`), with smaller amplitude near the root. The mantle breathes with the `Breathe` morph.
+- **Mouse follow:** cast the mouse onto a plane through the octopus and get a world point `M`. For each tentacle 0–6, set an IK target `lerp(restTip, M, w)`, where `w` falls off with the angle between that tentacle's direction and `M`. The nearest tentacle reaches the most, and the others lean slightly. Solve with CCD over the 10 bones, and blend with the idle wave so the tentacles never go stiff.
+- **Eyes:** `lookAt(M)` with clamped angles, and a small `Head` tilt towards the mouse.
+- **Hover:** the tentacle under the cursor lifts and curls its tip, and its label brightens.
+
+### Labels on the tentacles
+
+- drei `<Html>` labels, one `<button>` per menu item, positioned each frame at `Tip_i`. The text stays sharp, can be translated, and works with the keyboard and screen readers.
+- Hidden from view, also render a plain `<nav>` with the same 7 links. It works without WebGL and helps SEO.
+
+### Eat sequence (on click or Enter)
+
+1. Lock input. The chosen tentacle's IK target follows a Bezier arc from its tip to `Mouth`, and the label rides along with it.
+2. The other 6 tentacles recoil and curl in. This replaces the dragonflies flying away.
+3. At the mouth, the label scales to 0. `Gulp` goes 0→1→0 over about 400 ms, the eyes squint (scale), and there are a few bubbles.
+4. The camera eases so the octopus moves to the left third, like the chameleon on its branch. The content panel slides in from the right.
+5. **Content panel:**
+   - `men`: list of child items with thumbnails, plus a breadcrumb.
+   - `vid`: `<video>` with mp4 and webm sources and the poster image.
+   - `web`/`tex`: description, gallery (`<id>_1..n.jpg`), and the launch button (`pop` becomes `window.open` features).
+   - `ima`: gallery only.
+   - Language item: switch the language and rebuild the labels.
+6. **Back (`other.back`):** the panel closes, the camera returns, the tentacles uncurl and the labels grow back in. Inside nested menus, Back goes up one level and the octopus stays fed.
+
+### Polish
+
+- `prefers-reduced-motion` disables idle sway and the eat arc, so clicks open content straight away.
+- Touch: tap a tentacle label to select it. There's no hover follow, but the eyes follow the last touch.
+- Device pixel ratio capped at 2, one key light plus a rim light, and a skin material with fresnel rim plus emissive to get close to Imogen's glow.
+
+## Milestones and checks
+
+| # | Milestone | Check | State |
+|---|-----------|-------|-------|
+| 1 | Mesh built in Blender | Viewport screenshot, 8 tentacles, saved | Script ready, not applied |
+| 2 | Rig, weights, shape keys, tips | Pose test, reset, saved, commit `.blend` | Script ready, not applied |
+| 3 | GLB exported and compressed | Loads in three.js, bones and morphs present, under 1 MB | Script ready |
+| 4 | Web scaffold and scene | `npm run dev`, browser screenshot | — |
+| 5 | Idle, mouse follow, eyes | Mouse at 3 positions gives different poses | — |
+| 6 | 7 labels from data.json | Labels follow the tips, 8th tentacle bare | — |
+| 7 | Eat, panel, Back, i18n, routes | Every top-level item works; `/en/art/install/spark` plays the video | — |
+| 8 | Reduced motion, keyboard, touch, perf | Tab/Enter works, GLB under 1 MB, steady 60fps | — |
