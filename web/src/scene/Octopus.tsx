@@ -2,9 +2,11 @@ import { useGLTF } from '@react-three/drei'
 import { createPortal, useFrame } from '@react-three/fiber'
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import {
+  BufferAttribute,
   Color,
   CubicBezierCurve3,
   MathUtils,
+  Mesh,
   MeshPhysicalMaterial,
   Object3D,
   Plane,
@@ -13,9 +15,11 @@ import {
   Vector2,
   Vector3,
   type Bone,
+  type Material,
   type SkinnedMesh,
 } from 'three'
 import { solveCCD } from '../lib/ik'
+import { ARM_DURATION, HEAD_DURATION, HEAD_START, INTRO_END, armStart, progress } from './intro'
 
 export const MODEL_URL = '/models/octopus.glb'
 export const MENU_ARMS = 7
@@ -23,6 +27,11 @@ const N_ARMS = 8
 const BONES_PER_ARM = 10
 const EAT_REACH = 0.9 // seconds for the tentacle to carry the item to the mouth
 const EAT_GULP = 0.45 // seconds of gulping before the content opens
+const HEAD_GROUP = 8 // fade group for the head and mantle; arms are groups 0-7
+const MAX_YAW = 0.5 // radians the body turns towards a pointer at the screen edge
+const MAX_PITCH = 0.2
+// Arm roots undo most of the body's turn, so the tentacles (and the labels they hold) stay roughly in place.
+const ROOT_COUNTER = 0.85
 
 export type Phase = 'idle' | 'eating' | 'open'
 
@@ -61,6 +70,9 @@ interface Rig {
   body: SkinnedMesh
   gulp: number
   breathe: number
+  /** Intro progress per fade group (arms 0-7, then the head), read by the skin shader. */
+  fade: { value: number[] }
+  eyeFades: { value: number }[]
 }
 
 interface RestPose {
@@ -78,6 +90,89 @@ function restPose(node: Object3D): RestPose {
   node.quaternion.copy(rest.quaternion)
   node.scale.copy(rest.scale)
   return rest
+}
+
+/**
+ * Tags every skin vertex with the arm it belongs to (from its strongest bone) and how far along that arm it is,
+ * so the intro can brighten each tentacle from root to tip.
+ */
+function addFadeAttributes(body: SkinnedMesh) {
+  const geometry = body.geometry
+  if (geometry.getAttribute('fadeGroup')) return
+  const joints = geometry.getAttribute('skinIndex')
+  const weights = geometry.getAttribute('skinWeight')
+  const bones = body.skeleton.bones.map((bone) => {
+    const match = /^T(\d)_(\d\d)$/.exec(bone.name)
+    return match ? { group: Number(match[1]), along: (Number(match[2]) + 0.5) / BONES_PER_ARM } : { group: HEAD_GROUP, along: 0 }
+  })
+  const group = new Float32Array(joints.count)
+  const along = new Float32Array(joints.count)
+  for (let v = 0; v < joints.count; v++) {
+    let best = 0
+    for (let c = 1; c < 4; c++) if (weights.getComponent(v, c) > weights.getComponent(v, best)) best = c
+    const bone = bones[joints.getComponent(v, best)]
+    group[v] = bone.group
+    along[v] = bone.along
+  }
+  geometry.setAttribute('fadeGroup', new BufferAttribute(group, 1))
+  geometry.setAttribute('fadeAlong', new BufferAttribute(along, 1))
+}
+
+/** Multiplies the final colour by a per-vertex intro fade, so parts emerge from the black start screen. */
+function skinFadeShader(material: Material, fade: { value: number[] }) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFade = fade
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float fadeGroup;
+attribute float fadeAlong;
+uniform float uFade[${HEAD_GROUP + 1}];
+varying float vFade;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+{
+  int g = int(fadeGroup + 0.5);
+  float p = uFade[g];
+  // Arms brighten as a front that travels from root to tip; the head fades as a whole.
+  vFade = g == ${HEAD_GROUP} ? p : clamp((p * 1.35 - fadeAlong) / 0.35, 0.0, 1.0);
+}`,
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFade;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb *= vFade;')
+  }
+}
+
+function createSkin() {
+  const fade = { value: new Array<number>(HEAD_GROUP + 1).fill(0) }
+  const material = new MeshPhysicalMaterial({
+    color: new Color('#4c3790'),
+    roughness: 0.5,
+    sheen: 1,
+    sheenColor: new Color('#a9a2ff'),
+    sheenRoughness: 0.35,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.6,
+    emissive: new Color('#0b0828'),
+  })
+  skinFadeShader(material, fade)
+  return { material, fade }
+}
+
+function eyeFadeShader(material: Material) {
+  // Eye materials belong to the cached glTF and are compiled once, so the uniform must outlive remounts.
+  const fade = (material.userData.introFade ??= { value: 0 }) as { value: number }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uHeadFade = fade
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uHeadFade;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb *= uHeadFade;')
+  }
+  return fade
 }
 
 function buildRig(scene: Object3D): Rig {
@@ -113,16 +208,11 @@ function buildRig(scene: Object3D): Rig {
 
   const body = get<SkinnedMesh>('Octopus_Body')
   body.frustumCulled = false // skinned arms move well outside the rest-pose bounds
-  body.material = new MeshPhysicalMaterial({
-    color: new Color('#8c3ea8'),
-    roughness: 0.5,
-    sheen: 1,
-    sheenColor: new Color('#ff9be8'),
-    sheenRoughness: 0.35,
-    clearcoat: 0.25,
-    clearcoatRoughness: 0.6,
-    emissive: new Color('#2b0638'),
-  })
+  addFadeAttributes(body)
+  // Created once per cached glTF: React may build the rig twice (StrictMode), and both must drive the same material.
+  body.userData.introSkin ??= createSkin()
+  const { material, fade } = body.userData.introSkin as ReturnType<typeof createSkin>
+  body.material = material
   const morphs = body.morphTargetDictionary ?? {}
   const head = get<Bone>('Head')
   const eyes = ['Eye_L', 'Eye_R'].map((name) => {
@@ -131,6 +221,13 @@ function buildRig(scene: Object3D): Rig {
     // Mesh quantization bakes a scale into the eye nodes, so blinking scales relative to it.
     return { node, rest: rest.quaternion, shown: rest.quaternion.clone(), scaleY: rest.scale.y }
   })
+  const eyeMaterials = new Set<Material>()
+  for (const eye of eyes) {
+    eye.node.traverse((o) => {
+      if (o instanceof Mesh) for (const m of [o.material].flat()) eyeMaterials.add(m)
+    })
+  }
+  const eyeFades = [...eyeMaterials].map(eyeFadeShader)
   return {
     arms,
     head,
@@ -140,11 +237,15 @@ function buildRig(scene: Object3D): Rig {
     body,
     gulp: morphs.Gulp ?? -1,
     breathe: morphs.Breathe ?? -1,
+    fade,
+    eyeFades,
   }
 }
 
 const UP = new Vector3(0, 1, 0)
 const RIGHT = new Vector3(1, 0, 0)
+const IDENTITY = new Quaternion()
+const rootCounter = new Quaternion()
 const toCam = new Vector3()
 const pitchQ = new Quaternion()
 const tmpQ = new Quaternion()
@@ -173,7 +274,18 @@ export function Octopus(props: OctopusProps) {
   useLayoutEffect(() => {
     latest.current = props
   })
-  const anim = useRef({ time: 0, eatT: 0, eatArm: -1, gulped: false, done: false, blinkAt: 3, heldArm: -1, heldTip: new Vector3() })
+  const anim = useRef({
+    time: 0,
+    eatT: 0,
+    eatArm: -1,
+    gulped: false,
+    done: false,
+    blinkAt: 3,
+    heldArm: -1,
+    heldTip: new Vector3(),
+    yaw: 0,
+    pitch: 0,
+  })
 
   // Negative priority: the rig is posed before drei's <Html> labels read the tip positions this frame.
   useFrame((state, delta) => {
@@ -188,6 +300,13 @@ export function Octopus(props: OctopusProps) {
     const aspect = state.size.width / state.size.height
     raycaster.setFromCamera(pointerNdc, camera)
     camera.getWorldDirection(camDir)
+
+    // Intro: tentacles brighten one by one, then the head (see intro.ts). Reduced motion starts fully visible.
+    const introTime = p.reducedMotion ? INTRO_END : t
+    for (let g = 0; g < N_ARMS; g++) rig.fade.value[g] = progress(introTime, armStart(g), ARM_DURATION)
+    const headFade = smooth(progress(introTime, HEAD_START, HEAD_DURATION))
+    rig.fade.value[HEAD_GROUP] = headFade
+    for (const f of rig.eyeFades) f.value = headFade
 
     if (group.current) group.current.position.x = damp(group.current.position.x, p.shiftLeft, 3.5, dt)
 
@@ -220,20 +339,23 @@ export function Octopus(props: OctopusProps) {
       if (rollover >= 0) rig.arms[rollover].tip.getWorldPosition(a.heldTip)
     }
 
-    // The head only leans a touch towards the pointer: turning it further swings the whole ring of labels,
-    // which pushes the ones nearest the pointer away from it. The eyes do the following instead.
+    // The body turns towards the pointer. The head bone carries the mantle and eyes; the arm roots counter-rotate
+    // most of that turn, so the labels don't swing away from the pointer when the body follows it.
     const head = rig.head
-    const yaw = active ? pointerNdc.x * 0.03 : 0
-    const pitch = active ? -pointerNdc.y * 0.03 : 0
+    a.yaw = damp(a.yaw, active ? pointerNdc.x * MAX_YAW : 0, 3, dt)
+    a.pitch = damp(a.pitch, active ? -pointerNdc.y * MAX_PITCH : 0, 3, dt)
     head.parent!.getWorldQuaternion(tmpQ2)
-    tmpQ.setFromAxisAngle(UP, yaw).multiply(pitchQ.setFromAxisAngle(RIGHT, pitch + gulp * 0.12))
+    tmpQ.setFromAxisAngle(UP, a.yaw).multiply(pitchQ.setFromAxisAngle(RIGHT, a.pitch + gulp * 0.12))
     tmpQ.premultiply(pitchQ.copy(tmpQ2).invert()).multiply(tmpQ2)
     head.quaternion.copy(rig.headRest).premultiply(tmpQ)
+    rootCounter.copy(rig.headRest).invert().multiply(pitchQ.copy(tmpQ).invert()).multiply(rig.headRest)
+    rootCounter.slerp(IDENTITY, 1 - ROOT_COUNTER)
 
     // Start every arm from its rest pose plus a travelling wave, then let IK pull it towards a target.
     for (const arm of rig.arms) {
       arm.bones.forEach((bone, k) => {
-        bone.quaternion.copy(arm.rest[k])
+        if (k === 0) bone.quaternion.copy(rootCounter).multiply(arm.rest[0])
+        else bone.quaternion.copy(arm.rest[k])
         const amp = sway * (1 - 0.8 * arm.calm) * (0.03 + 0.045 * (k / (BONES_PER_ARM - 1)))
         const [a1, a2] = arm.axes[k]
         bone.quaternion

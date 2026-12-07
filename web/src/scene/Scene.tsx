@@ -1,7 +1,8 @@
 import { Sparkles } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
-import { MathUtils, type PerspectiveCamera } from 'three'
+import { MathUtils, type Object3D, type PerspectiveCamera } from 'three'
+import { BACKGROUND_DURATION, BACKGROUND_START, progress } from './intro'
 import { Octopus, type OctopusProps } from './Octopus'
 
 const LOOK_AT_Y = 0.9
@@ -60,6 +61,26 @@ function LabelLayout() {
   return null
 }
 
+/**
+ * The page background is CSS behind a transparent canvas. The intro starts with the canvas cleared to opaque
+ * black and fades that out, so the gradient (and the sparkles) arrive after the octopus.
+ */
+function IntroBackground({ reducedMotion }: { reducedMotion: boolean }) {
+  const sparkles = useRef<Object3D>(null)
+  const time = useRef(0)
+  useFrame(({ gl }, delta) => {
+    time.current += delta
+    const shown = reducedMotion ? 1 : progress(time.current, BACKGROUND_START, BACKGROUND_DURATION)
+    gl.setClearColor(0x000000, 1 - shown * shown * (3 - 2 * shown))
+    if (sparkles.current) sparkles.current.visible = shown > 0.3
+  })
+  return (
+    <group ref={sparkles}>
+      <Sparkles count={70} scale={[14, 8, 8]} position={[0, 2, -1]} size={2.2} speed={0.25} opacity={0.45} color="#c9ccff" />
+    </group>
+  )
+}
+
 export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const { width, height } = useThree((s) => s.size)
@@ -81,11 +102,11 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
 
   return (
     <>
-      <hemisphereLight args={['#f3c6ff', '#1a0626', 0.9]} />
-      <directionalLight position={[3, 6, 6]} intensity={2.2} color="#fff0fb" />
-      <pointLight position={[-3, 3, -3]} intensity={30} color="#ff5fd2" />
-      <pointLight position={[3, 1, -2]} intensity={18} color="#7c5cff" />
-      <Sparkles count={70} scale={[14, 8, 8]} position={[0, 2, -1]} size={2.2} speed={0.25} opacity={0.5} color="#f0c8ff" />
+      <hemisphereLight args={['#c8cbff', '#0a0820', 0.75]} />
+      <directionalLight position={[3, 6, 6]} intensity={1.5} color="#eef0ff" />
+      <pointLight position={[-3, 3, -3]} intensity={26} color="#9a5cff" />
+      <pointLight position={[3, 1, -2]} intensity={18} color="#4f6bff" />
+      <IntroBackground reducedMotion={props.reducedMotion} />
       <Octopus {...props} shiftLeft={props.phase === 'open' ? panelOpenShift(width, visibleWidth) : 0} />
       <LabelLayout />
     </>

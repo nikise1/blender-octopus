@@ -1,10 +1,10 @@
 :root {
-  --ink: #fbeefe;
-  --ink-dim: #d8b9e4;
-  --deep: #12061c;
-  --glow: #ff8fe0;
-  --panel: rgba(28, 8, 40, 0.82);
-  --line: rgba(255, 190, 240, 0.22);
+  --ink: #eef0ff;
+  --ink-dim: #b4b8e6;
+  --deep: #05040e;
+  --glow: #9fa6ff;
+  --panel: rgba(12, 10, 34, 0.86);
+  --line: rgba(170, 180, 255, 0.22);
   font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
   background: var(--deep);
@@ -25,9 +25,9 @@ body,
 
 body {
   background:
-    radial-gradient(ellipse 70% 60% at 45% 45%, #b04fbf 0%, transparent 70%),
-    radial-gradient(ellipse 60% 70% at 85% 20%, #5b2db3 0%, transparent 70%),
-    linear-gradient(160deg, #3b0f4f 0%, #1b0729 60%, #0d0414 100%);
+    radial-gradient(ellipse 70% 60% at 45% 45%, #5a3a9e 0%, transparent 70%),
+    radial-gradient(ellipse 60% 70% at 85% 20%, #26339a 0%, transparent 70%),
+    linear-gradient(160deg, #1a1640 0%, #0c0a24 60%, #05040e 100%);
 }
 
 button {
@@ -51,7 +51,7 @@ button {
   padding: 0.35em 0.9em;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(40, 10, 56, 0.55);
+  background: rgba(18, 14, 52, 0.6);
   backdrop-filter: blur(6px);
   font-size: 15px;
   font-weight: 600;
@@ -59,6 +59,9 @@ button {
   white-space: nowrap;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
   pointer-events: auto;
+  /* Intro: each label fades in as its tentacle reaches it (delay set per label from intro.ts). */
+  animation: label-in 0.9s ease-out backwards;
+  animation-delay: var(--intro-delay, 0s);
   transition:
     opacity 0.35s,
     transform 0.35s,
@@ -68,8 +71,15 @@ button {
 
 .tentacle-label:hover,
 .tentacle-label:focus-visible {
-  background: rgba(150, 50, 170, 0.75);
-  box-shadow: 0 0 22px rgba(255, 143, 224, 0.6);
+  background: rgba(70, 70, 180, 0.75);
+  box-shadow: 0 0 22px rgba(150, 160, 255, 0.55);
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
 }
 
 .tentacle-label[data-state='hidden'] {
@@ -203,7 +213,7 @@ button {
 
 .menu-list button:hover {
   border-color: var(--line);
-  background: rgba(255, 143, 224, 0.12);
+  background: rgba(140, 150, 255, 0.12);
 }
 
 .menu-list img {
@@ -272,7 +282,7 @@ button {
   padding: 0.6em 1.3em;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(90deg, #c13fa8, #7a3fd1);
+  background: linear-gradient(90deg, #6a4fd8, #3f5fd1);
   font-weight: 600;
 }
 
@@ -290,6 +300,10 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tentacle-label {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {

@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Vector2 } from 'three'
 import { data, isLang, resolvePath, t, type Lang, type MenuItem } from './lib/data'
 import { MENU_ARMS, type Phase } from './scene/Octopus'
+import { labelDelay } from './scene/intro'
 import { Scene } from './scene/Scene'
 import { TentacleLabel, type LabelState } from './scene/TentacleLabel'
 import { ContentPanel } from './ui/ContentPanel'
@@ -125,6 +126,7 @@ export default function App() {
         dpr={[1, 2]}
         camera={{ fov: 35, near: 0.1, far: 100, position: [0, 2.9, 10] }}
         gl={{ alpha: true, antialias: true }}
+        onCreated={({ gl }) => gl.setClearColor(0x000000, 1)}
         fallback={<FallbackNav lang={lang} />}
       >
         <Suspense fallback={null}>
@@ -141,6 +143,7 @@ export default function App() {
                 <TentacleLabel
                   text={t(data.menu[arm].title, lang)}
                   state={labelState(arm)}
+                  introDelay={reducedMotion ? 0 : labelDelay(arm)}
                   onSelect={() => select(arm)}
                   onHover={(on) => {
                     if (on) hovered.current = arm

@@ -109,9 +109,10 @@ glTF node names from Blender: `Octopus_Body` (skinned mesh, morphs `Gulp` and `B
 
 ### Movement (the "chameleon tongue" equivalent)
 
+- **Intro** ([`scene/intro.ts`](web/src/scene/intro.ts)): the screen starts black. Tentacles brighten one by one from the centre outwards, root to tip (a per-vertex fade worked out from the skin weights), each label fades in as its tentacle reaches it, then the head and eyes, then the background gradient and sparkles. Reduced motion skips it.
 - **Idle:** each tentacle chain gets a travelling sine wave (`angle_k = A·sin(t·ω − k·κ + phase_arm)`), with smaller amplitude near the root. The mantle breathes with the `Breathe` morph.
 - **Attraction:** labels are centred on their tips. A tip near the pointer on screen is pulled towards it by up to 35% of the gap (Gaussian falloff, ~130 px radius), and its idle sway calms so it settles. Distant labels don't move. Solve with CCD over the 10 bones on top of the idle wave.
-- **Eyes:** `lookAt` the pointer with clamped angles. The head only leans a touch (turning it more swings the whole ring of labels away from the pointer).
+- **Body turn:** the `Head` bone (mantle and eyes) turns up to ~0.5 rad towards the pointer, smoothed. The arm roots counter-rotate 85% of that turn, so the tentacles and their labels stay roughly in place and attraction still works. The eyes also `lookAt` the pointer with clamped angles.
 - **Rollover:** while a label is hovered or focused, nothing reaches for the pointer. The hovered tip is held where it was and the others keep their current pull, so the label can't slip out from under the cursor. The overlap pass never moves the hovered label. Its CSS glow brightens.
 
 ### Labels on the tentacles
