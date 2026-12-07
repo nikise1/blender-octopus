@@ -60,7 +60,7 @@ button {
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
   pointer-events: auto;
   /* Intro: each label fades in as its tentacle reaches it (delay set per label from intro.ts). */
-  animation: label-in 0.9s ease-out backwards;
+  animation: label-in 1.1s ease-out backwards;
   animation-delay: var(--intro-delay, 0s);
   transition:
     opacity 0.35s,
@@ -78,7 +78,8 @@ button {
 @keyframes label-in {
   from {
     opacity: 0;
-    scale: 0.7;
+    scale: 1.15;
+    filter: blur(10px);
   }
 }
 

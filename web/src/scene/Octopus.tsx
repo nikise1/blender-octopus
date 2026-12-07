@@ -2,11 +2,11 @@ import { useGLTF } from '@react-three/drei'
 import { createPortal, useFrame } from '@react-three/fiber'
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import {
-  BufferAttribute,
   Color,
   CubicBezierCurve3,
   MathUtils,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   Object3D,
   Plane,
@@ -16,10 +16,10 @@ import {
   Vector3,
   type Bone,
   type Material,
-  type SkinnedMesh,
+  SkinnedMesh,
 } from 'three'
 import { solveCCD } from '../lib/ik'
-import { ARM_DURATION, HEAD_DURATION, HEAD_START, INTRO_END, armStart, progress } from './intro'
+import { ARM_DURATION, HEAD_DURATION, HEAD_START, INTRO_END, addFadeVarying, armStart, introUniforms, progress } from './intro'
 
 export const MODEL_URL = '/models/octopus.glb'
 export const MENU_ARMS = 7
@@ -27,7 +27,6 @@ const N_ARMS = 8
 const BONES_PER_ARM = 10
 const EAT_REACH = 0.9 // seconds for the tentacle to carry the item to the mouth
 const EAT_GULP = 0.45 // seconds of gulping before the content opens
-const HEAD_GROUP = 8 // fade group for the head and mantle; arms are groups 0-7
 const MAX_YAW = 0.5 // radians the body turns towards a pointer at the screen edge
 const MAX_PITCH = 0.2
 // Arm roots undo most of the body's turn, so the tentacles (and the labels they hold) stay roughly in place.
@@ -71,8 +70,7 @@ interface Rig {
   gulp: number
   breathe: number
   /** Intro progress per fade group (arms 0-7, then the head), read by the skin shader. */
-  fade: { value: number[] }
-  eyeFades: { value: number }[]
+  boneFade: { arm: number; along: number }[]
 }
 
 interface RestPose {
@@ -93,62 +91,28 @@ function restPose(node: Object3D): RestPose {
 }
 
 /**
- * Tags every skin vertex with the arm it belongs to (from its strongest bone) and how far along that arm it is,
- * so the intro can brighten each tentacle from root to tip.
+ * A fading part is transparent, and its edges (where the surface turns away from the viewer) are more transparent
+ * than its middle, like a defocused silhouette. The intro blur pass (IntroBlur.tsx) adds the real blur on top.
  */
-function addFadeAttributes(body: SkinnedMesh) {
-  const geometry = body.geometry
-  if (geometry.getAttribute('fadeGroup')) return
-  const joints = geometry.getAttribute('skinIndex')
-  const weights = geometry.getAttribute('skinWeight')
-  const bones = body.skeleton.bones.map((bone) => {
-    const match = /^T(\d)_(\d\d)$/.exec(bone.name)
-    return match ? { group: Number(match[1]), along: (Number(match[2]) + 0.5) / BONES_PER_ARM } : { group: HEAD_GROUP, along: 0 }
-  })
-  const group = new Float32Array(joints.count)
-  const along = new Float32Array(joints.count)
-  for (let v = 0; v < joints.count; v++) {
-    let best = 0
-    for (let c = 1; c < 4; c++) if (weights.getComponent(v, c) > weights.getComponent(v, best)) best = c
-    const bone = bones[joints.getComponent(v, best)]
-    group[v] = bone.group
-    along[v] = bone.along
-  }
-  geometry.setAttribute('fadeGroup', new BufferAttribute(group, 1))
-  geometry.setAttribute('fadeAlong', new BufferAttribute(along, 1))
-}
-
-/** Multiplies the final colour by a per-vertex intro fade, so parts emerge from the black start screen. */
-function skinFadeShader(material: Material, fade: { value: number[] }) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uFade = fade
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-attribute float fadeGroup;
-attribute float fadeAlong;
-uniform float uFade[${HEAD_GROUP + 1}];
-varying float vFade;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+const SOFT_EDGE_ALPHA = `
 {
-  int g = int(fadeGroup + 0.5);
-  float p = uFade[g];
-  // Arms brighten as a front that travels from root to tip; the head fades as a whole.
-  vFade = g == ${HEAD_GROUP} ? p : clamp((p * 1.35 - fadeAlong) / 0.35, 0.0, 1.0);
-}`,
-      )
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb *= vFade;')
+  float soft = 1.0 - vFade;
+  float facing = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+  gl_FragColor.a *= vFade * mix(1.0, smoothstep(0.0, 0.95, facing), soft);
+}`
+
+function fadeShader(material: Material, boneCount: number) {
+  material.transparent = true
+  material.onBeforeCompile = (shader) => {
+    addFadeVarying(shader, boneCount)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>${SOFT_EDGE_ALPHA}`,
+    )
   }
 }
 
-function createSkin() {
-  const fade = { value: new Array<number>(HEAD_GROUP + 1).fill(0) }
+function createSkin(boneCount: number) {
   const material = new MeshPhysicalMaterial({
     color: new Color('#4c3790'),
     roughness: 0.5,
@@ -159,20 +123,43 @@ function createSkin() {
     clearcoatRoughness: 0.6,
     emissive: new Color('#0b0828'),
   })
-  skinFadeShader(material, fade)
-  return { material, fade }
+  fadeShader(material, boneCount)
+  // Depth comes from the prepass mesh (see createDepthPrepass), so see-through parts never hide what's behind them.
+  material.depthWrite = false
+  return material
 }
 
-function eyeFadeShader(material: Material) {
-  // Eye materials belong to the cached glTF and are compiled once, so the uniform must outlive remounts.
-  const fade = (material.userData.introFade ??= { value: 0 }) as { value: number }
+/**
+ * An invisible copy of the body that writes depth only where a part has fully appeared. The visible body is
+ * transparent and doesn't write depth, so this keeps solid parts occluding correctly without fading parts
+ * punching holes through the arms behind them.
+ */
+function createDepthPrepass(body: SkinnedMesh) {
+  const material = new MeshBasicMaterial({ colorWrite: false })
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uHeadFade = fade
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uHeadFade;')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb *= uHeadFade;')
+    addFadeVarying(shader, body.skeleton.bones.length)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\nif (vFade < 0.999) discard;',
+    )
   }
-  return fade
+  const prepass = new SkinnedMesh(body.geometry, material)
+  prepass.name = 'Octopus_Body_DepthPrepass'
+  prepass.bind(body.skeleton, body.bindMatrix)
+  prepass.morphTargetInfluences = body.morphTargetInfluences
+  prepass.morphTargetDictionary = body.morphTargetDictionary
+  prepass.frustumCulled = false
+  prepass.renderOrder = -1
+  body.parent?.add(prepass)
+  return prepass
+}
+
+/** Which arm each skeleton bone belongs to and how far along it, for the per-bone intro fade. */
+function boneFadeInfo(body: SkinnedMesh) {
+  return body.skeleton.bones.map((bone) => {
+    const match = /^T(\d)_(\d\d)$/.exec(bone.name)
+    return match ? { arm: Number(match[1]), along: (Number(match[2]) + 0.5) / BONES_PER_ARM } : { arm: -1, along: 0 }
+  })
 }
 
 function buildRig(scene: Object3D): Rig {
@@ -208,11 +195,12 @@ function buildRig(scene: Object3D): Rig {
 
   const body = get<SkinnedMesh>('Octopus_Body')
   body.frustumCulled = false // skinned arms move well outside the rest-pose bounds
-  addFadeAttributes(body)
-  // Created once per cached glTF: React may build the rig twice (StrictMode), and both must drive the same material.
-  body.userData.introSkin ??= createSkin()
-  const { material, fade } = body.userData.introSkin as ReturnType<typeof createSkin>
-  body.material = material
+  const boneCount = body.skeleton.bones.length
+  introUniforms.boneFade.value = new Array<number>(boneCount).fill(0)
+  // Created once per cached glTF: React may build the rig twice (StrictMode), and both must share them.
+  body.userData.introSkin ??= createSkin(boneCount)
+  body.material = body.userData.introSkin as Material
+  body.userData.depthPrepass ??= createDepthPrepass(body)
   const morphs = body.morphTargetDictionary ?? {}
   const head = get<Bone>('Head')
   const eyes = ['Eye_L', 'Eye_R'].map((name) => {
@@ -227,7 +215,10 @@ function buildRig(scene: Object3D): Rig {
       if (o instanceof Mesh) for (const m of [o.material].flat()) eyeMaterials.add(m)
     })
   }
-  const eyeFades = [...eyeMaterials].map(eyeFadeShader)
+  for (const m of eyeMaterials) {
+    if (!m.userData.introFade) fadeShader(m, boneCount)
+    m.userData.introFade = true
+  }
   return {
     arms,
     head,
@@ -237,8 +228,7 @@ function buildRig(scene: Object3D): Rig {
     body,
     gulp: morphs.Gulp ?? -1,
     breathe: morphs.Breathe ?? -1,
-    fade,
-    eyeFades,
+    boneFade: boneFadeInfo(body),
   }
 }
 
@@ -303,10 +293,13 @@ export function Octopus(props: OctopusProps) {
 
     // Intro: tentacles brighten one by one, then the head (see intro.ts). Reduced motion starts fully visible.
     const introTime = p.reducedMotion ? INTRO_END : t
-    for (let g = 0; g < N_ARMS; g++) rig.fade.value[g] = progress(introTime, armStart(g), ARM_DURATION)
     const headFade = smooth(progress(introTime, HEAD_START, HEAD_DURATION))
-    rig.fade.value[HEAD_GROUP] = headFade
-    for (const f of rig.eyeFades) f.value = headFade
+    introUniforms.headFade.value = headFade
+    rig.boneFade.forEach(({ arm, along }, j) => {
+      // Arms appear as a front travelling from root to tip; the head, mantle and root bones fade as a whole.
+      introUniforms.boneFade.value[j] =
+        arm < 0 ? headFade : smooth(Math.min(1, Math.max(0, (progress(introTime, armStart(arm), ARM_DURATION) * 1.4 - along) / 0.45)))
+    })
 
     if (group.current) group.current.position.x = damp(group.current.position.x, p.shiftLeft, 3.5, dt)
 

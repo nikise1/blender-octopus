@@ -1,3 +1,5 @@
+import type { Material } from 'three'
+
 /**
  * Intro timeline (seconds from when the octopus appears). The screen starts black, the tentacles brighten one by
  * one from the centre outwards (root to tip), each label fades in as its tentacle reaches it, then the head, and
@@ -20,3 +22,41 @@ export const labelDelay = (arm: number) => armStart(arm) + ARM_DURATION * 0.75
 /** 0..1 progress of a phase that starts at `start` and lasts `duration`. */
 export const progress = (time: number, start: number, duration: number) =>
   Math.min(1, Math.max(0, (time - start) / duration))
+
+/**
+ * Intro fade uniforms shared by the skin, eye, depth-prepass and blur-mask shaders. Module-level so the cached glTF
+ * materials (compiled once) and every remount drive the same values.
+ */
+export const introUniforms = {
+  /** 0..1 per skeleton bone (index = skinIndex), blended by skin weights in the vertex shader. */
+  boneFade: { value: [] as number[] },
+  headFade: { value: 0 },
+}
+
+/** GLSL: declares the fade uniforms and the vFade varying for a vertex shader. */
+const fadeVertexPars = (boneCount: number) => `
+uniform float uBoneFade[${boneCount}];
+uniform float uHeadFade;
+varying float vFade;`
+
+/** GLSL: per-vertex fade; skinned vertices blend their bones' fades, everything else (the eyes) uses the head's. */
+const fadeVertexMain = `
+#ifdef USE_SKINNING
+  vFade = clamp(dot(skinWeight, vec4(
+    uBoneFade[int(skinIndex.x)], uBoneFade[int(skinIndex.y)],
+    uBoneFade[int(skinIndex.z)], uBoneFade[int(skinIndex.w)])), 0.0, 1.0);
+#else
+  vFade = uHeadFade;
+#endif`
+
+type Shader = Parameters<NonNullable<Material['onBeforeCompile']>>[0]
+
+/** Adds the per-vertex intro fade (vFade) to a material's shaders. */
+export function addFadeVarying(shader: Shader, boneCount: number) {
+  shader.uniforms.uBoneFade = introUniforms.boneFade
+  shader.uniforms.uHeadFade = introUniforms.headFade
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>${fadeVertexPars(boneCount)}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>${fadeVertexMain}`)
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
+}

@@ -2,6 +2,7 @@ import { Sparkles } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
 import { MathUtils, type Object3D, type PerspectiveCamera } from 'three'
+import { IntroBlur } from './IntroBlur'
 import { BACKGROUND_DURATION, BACKGROUND_START, progress } from './intro'
 import { Octopus, type OctopusProps } from './Octopus'
 
@@ -109,6 +110,7 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
       <IntroBackground reducedMotion={props.reducedMotion} />
       <Octopus {...props} shiftLeft={props.phase === 'open' ? panelOpenShift(width, visibleWidth) : 0} />
       <LabelLayout />
+      <IntroBlur enabled={!props.reducedMotion} />
     </>
   )
 }
