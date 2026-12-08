@@ -129,10 +129,11 @@ export function IntroBlur({ enabled }: { enabled: boolean }) {
     gl.render(scene, camera)
 
     // Mask pass: only the octopus, drawn with the mask material, on a transparent background.
+    // Sparkles and the ocean surface are hidden so they don't blur the top of the frame.
     maskMaterial.current ??= createMaskMaterial(introUniforms.boneFade.value.length)
     const hidden: Object3D[] = []
     scene.traverse((o) => {
-      if (o.visible && (o as { isPoints?: boolean }).isPoints) {
+      if (o.visible && ((o as { isPoints?: boolean }).isPoints || o.userData.skipIntroMask)) {
         o.visible = false
         hidden.push(o)
       }

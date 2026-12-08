@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { MathUtils, type Object3D, type PerspectiveCamera } from 'three'
 import { IntroBlur } from './IntroBlur'
 import { BACKGROUND_DURATION, BACKGROUND_START, progress } from './intro'
+import { OceanSurface } from './OceanSurface'
 import { Octopus, type OctopusProps } from './Octopus'
 
 const LOOK_AT_Y = 0.9
@@ -92,8 +93,9 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
   const fitWidth = portrait ? 6.4 : 8
   const distance = Math.max(9, fitWidth / 2 / (Math.tan(halfFov) * aspect))
   const visibleWidth = 2 * Math.tan(halfFov) * distance * aspect
-  // A higher camera on tall screens spreads the ring of tips (and their labels) out vertically.
-  const elevation = MathUtils.degToRad(portrait ? 38 : 16)
+  // The water plane is at the camera, so this pitch is where the waterline lands. NDC y of that line is
+  // tan(elevation) / tan(fov/2): 15.5° puts it just under the top of the frame, with a strip of air above it.
+  const elevation = MathUtils.degToRad(portrait ? 16 : 15.5)
 
   useLayoutEffect(() => {
     camera.position.set(0, LOOK_AT_Y + Math.sin(elevation) * distance, Math.cos(elevation) * distance)
@@ -108,6 +110,7 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
       <pointLight position={[-3, 3, -3]} intensity={26} color="#9a5cff" />
       <pointLight position={[3, 1, -2]} intensity={18} color="#4f6bff" />
       <IntroBackground reducedMotion={props.reducedMotion} />
+      <OceanSurface reducedMotion={props.reducedMotion} />
       <Octopus {...props} shiftLeft={props.phase === 'open' ? panelOpenShift(width, visibleWidth) : 0} />
       <LabelLayout />
       <IntroBlur enabled={!props.reducedMotion} />
