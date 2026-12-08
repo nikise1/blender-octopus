@@ -31,10 +31,6 @@ const LABEL_STAGGER = 0.06
 export const BACKGROUND_START = UPPER_BODY_START + 0.8
 export const BACKGROUND_DURATION = 1.8
 export const INTRO_END = Math.max(BACKGROUND_START + BACKGROUND_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
-// The camera starts close on the rightmost tentacle tip and pulls back to its resting view as the octopus comes in,
-// arriving once the rear tentacle and the eyes are done.
-export const CAMERA_TIP_ARM = 5
-export const CAMERA_DURATION = Math.max(REAR_ARM_START + ARM_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 
 export const armStart = (arm: number) => {
   if (arm === REAR_ARM) return REAR_ARM_START
@@ -43,6 +39,11 @@ export const armStart = (arm: number) => {
     ? ARMS_START + order * ARM_STAGGER
     : BACK_ARMS_START + (order - FRONT_ARM_COUNT) * BACK_ARM_STAGGER
 }
+// The camera holds close on the rightmost tentacle tip until it appears, then pulls back to its resting view,
+// arriving once the rear tentacle and the eyes are done.
+export const CAMERA_TIP_ARM = 5
+export const CAMERA_START = armStart(CAMERA_TIP_ARM)
+export const CAMERA_END = Math.max(REAR_ARM_START + ARM_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 /** Labels arrive as the eyes open, in the same centre-outwards order as their tentacles. */
 export const labelDelay = (arm: number) => EYES_OPEN_START + 0.15 + ARM_ORDER.indexOf(arm) * LABEL_STAGGER
 

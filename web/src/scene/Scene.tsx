@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { MathUtils, Vector3, type Object3D, type PerspectiveCamera } from 'three'
 import { IntroBlur } from './IntroBlur'
-import { BACKGROUND_DURATION, BACKGROUND_START, CAMERA_DURATION, CAMERA_TIP_ARM, progress } from './intro'
+import { BACKGROUND_DURATION, BACKGROUND_START, CAMERA_END, CAMERA_START, CAMERA_TIP_ARM, progress } from './intro'
 import { OceanSurface } from './OceanSurface'
 import { MODEL_URL, Octopus, type OctopusProps } from './Octopus'
 
@@ -11,11 +11,9 @@ const LOOK_AT_Y = 0.9
 const PANEL_MAX_PX = 560
 const PANEL_VW = 0.48
 const NARROW_PX = 760 // below this the panel covers the screen, so the octopus stays centred
-// Intro close-up: how far the camera starts from the tentacle tip, how far round to its right it starts,
-// and how far the framing leans towards the body so the tip sits right of centre with its arm leading in.
-const CAMERA_START_DISTANCE = 2.2
-const CAMERA_START_YAW = MathUtils.degToRad(20)
-const CAMERA_START_LEAN = 0.25
+// Intro close-up: how far the camera starts from the tentacle tip (centred in view) and how far round to its side.
+const CAMERA_START_DISTANCE = 1.3
+const CAMERA_START_YAW = MathUtils.degToRad(40)
 
 function panelOpenShift(widthPx: number, visibleWorldWidth: number) {
   if (widthPx < NARROW_PX) return 0
@@ -90,40 +88,43 @@ function IntroBackground({ reducedMotion }: { reducedMotion: boolean }) {
 
 /**
  * Places the camera on its resting view, looking at the octopus from `distance` and `elevation`. During the intro it
- * starts close on a tentacle tip, from slightly to the right, and pulls back to that view as the octopus comes in.
+ * starts close on a tentacle tip, from off to the right, and once the tip appears pulls back to that view as the octopus comes in.
  */
 function IntroCamera({ distance, elevation, reducedMotion }: { distance: number; elevation: number; reducedMotion: boolean }) {
   const camera = useThree((s) => s.camera)
   const { scene } = useGLTF(MODEL_URL)
   const restTarget = useMemo(() => new Vector3(0, LOOK_AT_Y, 0), [])
-  const startTarget = useMemo(() => {
-    scene.updateWorldMatrix(true, true)
-    const tip = scene.getObjectByName(`Tip_${CAMERA_TIP_ARM}`)?.getWorldPosition(new Vector3()) ?? restTarget.clone()
-    return tip.lerp(restTarget, CAMERA_START_LEAN)
-  }, [scene, restTarget])
-  const time = useRef(reducedMotion ? CAMERA_DURATION : 0)
+  const tip = useMemo(() => scene.getObjectByName(`Tip_${CAMERA_TIP_ARM}`), [scene])
+  const startTarget = useMemo(() => new Vector3(), [])
+  const time = useRef(reducedMotion ? CAMERA_END : 0)
   const target = useMemo(() => new Vector3(), [])
   const offset = useMemo(() => new Vector3(), [])
 
   const place = useCallback(() => {
-      const x = progress(time.current, 0, CAMERA_DURATION)
-      const e = x * x * x * (x * (x * 6 - 15) + 10)
-      target.lerpVectors(startTarget, restTarget, e)
-      // Zoom out geometrically, so the pull-back feels even from close up to far away.
-      const d = CAMERA_START_DISTANCE * (distance / CAMERA_START_DISTANCE) ** e
-      offset.set(0, Math.sin(elevation) * d, Math.cos(elevation) * d).applyAxisAngle(camera.up, CAMERA_START_YAW * (1 - e))
-      camera.position.copy(target).add(offset)
-      camera.lookAt(target)
-  }, [camera, distance, elevation, startTarget, restTarget, target, offset])
+    // Follow the posed tip (last frame's) while holding on it, then keep that point for the pull-back.
+    if (time.current <= CAMERA_START) {
+      if (tip) tip.getWorldPosition(startTarget)
+      else startTarget.copy(restTarget)
+    }
+    const x = progress(time.current, CAMERA_START, CAMERA_END - CAMERA_START)
+    const e = x * x * x * (x * (x * 6 - 15) + 10)
+    target.lerpVectors(startTarget, restTarget, e)
+    // Zoom out geometrically, so the pull-back feels even from close up to far away.
+    const d = CAMERA_START_DISTANCE * (distance / CAMERA_START_DISTANCE) ** e
+    offset.set(0, Math.sin(elevation) * d, Math.cos(elevation) * d).applyAxisAngle(camera.up, CAMERA_START_YAW * (1 - e))
+    camera.position.copy(target).add(offset)
+    camera.lookAt(target)
+  }, [camera, distance, elevation, tip, startTarget, restTarget, target, offset])
 
   useLayoutEffect(() => {
+    scene.updateWorldMatrix(true, true)
     place()
     camera.updateProjectionMatrix()
-  }, [camera, place])
+  }, [camera, scene, place])
 
   // Before the octopus poses its rig (priority -1), which aims the eyes and labels from the camera.
   useFrame((_, delta) => {
-    if (time.current >= CAMERA_DURATION) return
+    if (time.current >= CAMERA_END) return
     time.current += Math.min(delta, 1 / 20)
     place()
   }, -2)
