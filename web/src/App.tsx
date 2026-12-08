@@ -10,6 +10,7 @@ import { labelDelay } from './scene/intro'
 import { Scene } from './scene/Scene'
 import { TentacleLabel, type LabelState } from './scene/TentacleLabel'
 import { ContentPanel } from './ui/ContentPanel'
+import { RotateHint } from './ui/RotateHint'
 
 function preferredLang(): Lang {
   const saved = document.cookie.match(/(?:^|; )lang=(\w+)/)?.[1]
@@ -159,6 +160,7 @@ export default function App() {
         </Suspense>
       </Canvas>
       <Loader />
+      <RotateHint lang={lang} />
       <ContentPanel
         chain={shownChain}
         lang={lang}
