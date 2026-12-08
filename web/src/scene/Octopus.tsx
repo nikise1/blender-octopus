@@ -18,6 +18,7 @@ import {
   type Material,
   SkinnedMesh,
 } from 'three'
+import type { Gaze } from '../lib/gaze'
 import { solveCCD } from '../lib/ik'
 import {
   ARM_DURATION,
@@ -40,8 +41,8 @@ const N_ARMS = 8
 const BONES_PER_ARM = 10
 const EAT_REACH = 0.9 // seconds for the tentacle to carry the item to the mouth
 const EAT_GULP = 0.45 // seconds of gulping before the content opens
-const MAX_YAW = 0.5 // radians the body turns towards a pointer at the screen edge
-const MAX_PITCH = 0.2
+export const MAX_YAW = 0.5 // radians the body turns towards a look target at the screen edge
+export const MAX_PITCH = 0.2
 // Arm roots undo most of the body's turn, so the tentacles (and the labels they hold) stay roughly in place.
 const ROOT_COUNTER = 0.85
 
@@ -52,6 +53,8 @@ export interface OctopusProps {
   eating: number | null
   hovered: RefObject<number | null>
   pointer: RefObject<{ ndc: Vector2; active: boolean }>
+  /** Eyes and body. On desktop this follows `pointer`; on a coarse pointer it is device orientation. */
+  gaze: RefObject<Gaze>
   reducedMotion: boolean
   shiftLeft: number
   onGulp: () => void
@@ -301,6 +304,11 @@ export function Octopus(props: OctopusProps) {
     const t = a.time
     const sway = p.reducedMotion ? 0 : 1
     const { ndc: pointerNdc, active } = p.pointer.current
+    // Same look target the pointer uses. A phone has no useful hover, so this is the orientation
+    // delta instead: forward at rest, and a fixed direction in the room once the phone turns.
+    const gaze = p.gaze.current
+    const lookNdc = gaze.followPointer ? pointerNdc : gaze.ndc
+    const lookActive = gaze.followPointer ? active : gaze.active
     const aspect = state.size.width / state.size.height
     raycaster.setFromCamera(pointerNdc, camera)
     camera.getWorldDirection(camDir)
@@ -349,11 +357,11 @@ export function Octopus(props: OctopusProps) {
       if (rollover >= 0) rig.arms[rollover].tip.getWorldPosition(a.heldTip)
     }
 
-    // The body turns towards the pointer. The head bone carries the mantle and eyes; the arm roots counter-rotate
-    // most of that turn, so the labels don't swing away from the pointer when the body follows it.
+    // The body turns towards the look target. The head bone carries the mantle and eyes; the arm roots
+    // counter-rotate most of that turn, so the labels don't swing away when the body follows.
     const head = rig.head
-    a.yaw = damp(a.yaw, active ? pointerNdc.x * MAX_YAW : 0, 3, dt)
-    a.pitch = damp(a.pitch, active ? -pointerNdc.y * MAX_PITCH : 0, 3, dt)
+    a.yaw = damp(a.yaw, lookActive ? lookNdc.x * MAX_YAW : 0, 3, dt)
+    a.pitch = damp(a.pitch, lookActive ? -lookNdc.y * MAX_PITCH : 0, 3, dt)
     head.parent!.getWorldQuaternion(tmpQ2)
     tmpQ.setFromAxisAngle(UP, a.yaw).multiply(pitchQ.setFromAxisAngle(RIGHT, a.pitch + gulp * 0.12))
     tmpQ.premultiply(pitchQ.copy(tmpQ2).invert()).multiply(tmpQ2)
@@ -431,13 +439,14 @@ export function Octopus(props: OctopusProps) {
       })
     })
 
-    // Eyes follow the pointer (or look at the viewer), blink now and then, and squint while gulping.
+    // Eyes follow the same look target (or look at the viewer), blink now and then, and squint while gulping.
     if (t > a.blinkAt + 0.14) a.blinkAt = t + 2.5 + Math.random() * 4
     const blink = t > a.blinkAt ? Math.sin((Math.PI * (t - a.blinkAt)) / 0.14) : 0
     group.current?.updateMatrixWorld(true)
+    raycaster.setFromCamera(lookNdc, camera)
     for (const eye of rig.eyes) {
       eye.node.getWorldPosition(tmpV)
-      const look = active ? raycaster.ray.at(Math.max(1, camera.position.distanceTo(tmpV) - 3), mouse) : camera.position
+      const look = lookActive ? raycaster.ray.at(Math.max(1, camera.position.distanceTo(tmpV) - 3), mouse) : camera.position
       eye.node.quaternion.copy(eye.rest)
       eye.node.lookAt(look)
       if (eye.rest.angleTo(eye.node.quaternion) > 0.5) {
