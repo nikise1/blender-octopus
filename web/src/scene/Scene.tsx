@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { MathUtils, type Object3D, type PerspectiveCamera } from 'three'
 import { IntroBlur } from './IntroBlur'
 import { BACKGROUND_DURATION, BACKGROUND_START, progress } from './intro'
+import { OceanSurface } from './OceanSurface'
 import { Octopus, type OctopusProps } from './Octopus'
 
 const LOOK_AT_Y = 0.9
@@ -108,6 +109,7 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
       <pointLight position={[-3, 3, -3]} intensity={26} color="#9a5cff" />
       <pointLight position={[3, 1, -2]} intensity={18} color="#4f6bff" />
       <IntroBackground reducedMotion={props.reducedMotion} />
+      <OceanSurface reducedMotion={props.reducedMotion} />
       <Octopus {...props} shiftLeft={props.phase === 'open' ? panelOpenShift(width, visibleWidth) : 0} />
       <LabelLayout />
       <IntroBlur enabled={!props.reducedMotion} />
