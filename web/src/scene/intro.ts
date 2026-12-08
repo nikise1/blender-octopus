@@ -2,16 +2,19 @@ import type { Material } from 'three'
 
 /**
  * Intro timeline (seconds from when the octopus appears). The screen starts black and the octopus comes into focus
- * in four overlapping phases: (1) the tentacles, one by one from the centre outwards, each from its tip in to the
- * body; (2) the lower body; (3) the upper body (mantle); (4) the eyes, which arrived closed with the lower body, open and the menu labels
- * appear. The background comes in alongside the upper body.
+ * in four overlapping phases: (1) the front tentacles, then the back tentacles, each from its tip in to the body;
+ * (2) the lower body; (3) the upper body (mantle); (4) the eyes, which arrived closed with the lower body, open and
+ * the menu labels appear. The background comes in alongside the upper body.
  * The 3D fades in Octopus.tsx and the CSS delays for labels and background share these.
  */
 const ARM_ORDER = [3, 2, 4, 1, 5, 0, 6, 7]
 const ARMS_START = 0.35
 const ARM_STAGGER = 0.15
 export const ARM_DURATION = 1.1
-const ARMS_END = ARMS_START + (ARM_ORDER.length - 1) * ARM_STAGGER + ARM_DURATION
+const FRONT_ARM_COUNT = 5
+const BACK_ARMS_START = ARMS_START + (FRONT_ARM_COUNT - 1) * ARM_STAGGER + ARM_DURATION + 0.15
+const BACK_ARM_STAGGER = 0.25
+const ARMS_END = BACK_ARMS_START + (ARM_ORDER.length - FRONT_ARM_COUNT - 1) * BACK_ARM_STAGGER + ARM_DURATION
 
 // Each phase starts before the previous one has finished.
 export const LOWER_BODY_START = ARMS_END - 0.8
@@ -26,7 +29,12 @@ export const BACKGROUND_START = UPPER_BODY_START + 0.8
 export const BACKGROUND_DURATION = 1.8
 export const INTRO_END = Math.max(BACKGROUND_START + BACKGROUND_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 
-export const armStart = (arm: number) => ARMS_START + ARM_ORDER.indexOf(arm) * ARM_STAGGER
+export const armStart = (arm: number) => {
+  const order = ARM_ORDER.indexOf(arm)
+  return order < FRONT_ARM_COUNT
+    ? ARMS_START + order * ARM_STAGGER
+    : BACK_ARMS_START + (order - FRONT_ARM_COUNT) * BACK_ARM_STAGGER
+}
 /** Labels arrive as the eyes open, in the same centre-outwards order as their tentacles. */
 export const labelDelay = (arm: number) => EYES_OPEN_START + 0.15 + ARM_ORDER.indexOf(arm) * LABEL_STAGGER
 
