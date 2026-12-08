@@ -93,10 +93,9 @@ export function Scene(props: Omit<OctopusProps, 'shiftLeft'>) {
   const fitWidth = portrait ? 6.4 : 8
   const distance = Math.max(9, fitWidth / 2 / (Math.tan(halfFov) * aspect))
   const visibleWidth = 2 * Math.tan(halfFov) * distance * aspect
-  // Shallow on purpose: the water plane sits at the camera, and this pitch puts that waterline through the
-  // view (about a third of the way down) so the top of the frame is above the surface and the octopus is under it.
-  // NDC y of the line is tan(elevation) / tan(fov/2). A little higher on a tall screen, still on screen.
-  const elevation = MathUtils.degToRad(portrait ? 9 : 7)
+  // The water plane is at the camera, so this pitch is where the waterline lands. NDC y of that line is
+  // tan(elevation) / tan(fov/2): 15.5° puts it just under the top of the frame, with a strip of air above it.
+  const elevation = MathUtils.degToRad(portrait ? 16 : 15.5)
 
   useLayoutEffect(() => {
     camera.position.set(0, LOOK_AT_Y + Math.sin(elevation) * distance, Math.cos(elevation) * distance)
