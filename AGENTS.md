@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Git
+
+- Don't work on the `main` branch. Before making changes, create or switch to a feature branch (for example `feature/<topic>`), and commit there. `main` should stay identical to `origin/main`.
+
 ## Blender
 
 - Blender 5.3.0 runs on macOS. Control it through its UI with Computer Use. No direct scripting or socket bridge is set up.
