@@ -6,6 +6,7 @@ import type { Material } from 'three'
  * (2) the lower body; (3) the upper body (mantle); (4) the eyes, which arrived closed with the lower body, open and
  * the menu labels appear. The background comes in alongside the upper body. The rear tentacle sits behind the body,
  * so it only comes in once the body is solid; any earlier and it would show through the see-through body.
+ * Meanwhile the camera pulls back from a close-up of a tentacle tip to reveal the whole octopus.
  * The 3D fades in Octopus.tsx and the CSS delays for labels and background share these.
  */
 const REAR_ARM = 7
@@ -30,6 +31,10 @@ const LABEL_STAGGER = 0.06
 export const BACKGROUND_START = UPPER_BODY_START + 0.8
 export const BACKGROUND_DURATION = 1.8
 export const INTRO_END = Math.max(BACKGROUND_START + BACKGROUND_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
+// The camera starts close on the rightmost tentacle tip and pulls back to its resting view as the octopus comes in,
+// arriving once the rear tentacle and the eyes are done.
+export const CAMERA_TIP_ARM = 5
+export const CAMERA_DURATION = Math.max(REAR_ARM_START + ARM_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 
 export const armStart = (arm: number) => {
   if (arm === REAR_ARM) return REAR_ARM_START
