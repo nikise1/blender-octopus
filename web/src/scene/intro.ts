@@ -14,10 +14,9 @@ export const ARM_DURATION = 1.1
 const FRONT_ARM_COUNT = 5
 const BACK_ARMS_START = ARMS_START + (FRONT_ARM_COUNT - 1) * ARM_STAGGER + ARM_DURATION + 0.15
 const BACK_ARM_STAGGER = 0.25
-const ARMS_END = BACK_ARMS_START + (ARM_ORDER.length - FRONT_ARM_COUNT - 1) * BACK_ARM_STAGGER + ARM_DURATION
 
-// Each phase starts before the previous one has finished.
-export const LOWER_BODY_START = ARMS_END - 0.8
+// The lower body starts as the front arms finish, just before the back arms arrive.
+export const LOWER_BODY_START = BACK_ARMS_START - 0.15
 export const LOWER_BODY_DURATION = 1.0
 export const UPPER_BODY_START = LOWER_BODY_START + 0.55
 export const UPPER_BODY_DURATION = 1.1
