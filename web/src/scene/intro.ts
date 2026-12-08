@@ -4,10 +4,12 @@ import type { Material } from 'three'
  * Intro timeline (seconds from when the octopus appears). The screen starts black and the octopus comes into focus
  * in four overlapping phases: (1) the front tentacles, then the back tentacles, each from its tip in to the body;
  * (2) the lower body; (3) the upper body (mantle); (4) the eyes, which arrived closed with the lower body, open and
- * the menu labels appear. The background comes in alongside the upper body.
+ * the menu labels appear. The background comes in alongside the upper body. The rear tentacle sits behind the body,
+ * so it only comes in once the body is solid; any earlier and it would show through the see-through body.
  * The 3D fades in Octopus.tsx and the CSS delays for labels and background share these.
  */
-const ARM_ORDER = [3, 2, 4, 1, 5, 0, 6, 7]
+const REAR_ARM = 7
+const ARM_ORDER = [3, 2, 4, 1, 5, 0, 6, REAR_ARM]
 const ARMS_START = 0.35
 const ARM_STAGGER = 0.15
 export const ARM_DURATION = 1.1
@@ -20,6 +22,7 @@ export const LOWER_BODY_START = BACK_ARMS_START - 0.15
 export const LOWER_BODY_DURATION = 1.0
 export const UPPER_BODY_START = LOWER_BODY_START + 0.55
 export const UPPER_BODY_DURATION = 1.1
+const REAR_ARM_START = UPPER_BODY_START + UPPER_BODY_DURATION
 // The eyes arrive closed with the lower body and only open once the whole octopus is visible.
 export const EYES_OPEN_START = UPPER_BODY_START + UPPER_BODY_DURATION + 0.1
 export const EYES_OPEN_DURATION = 0.45
@@ -29,6 +32,7 @@ export const BACKGROUND_DURATION = 1.8
 export const INTRO_END = Math.max(BACKGROUND_START + BACKGROUND_DURATION, EYES_OPEN_START + EYES_OPEN_DURATION)
 
 export const armStart = (arm: number) => {
+  if (arm === REAR_ARM) return REAR_ARM_START
   const order = ARM_ORDER.indexOf(arm)
   return order < FRONT_ARM_COUNT
     ? ARMS_START + order * ARM_STAGGER
