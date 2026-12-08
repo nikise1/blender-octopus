@@ -4,7 +4,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Vector2 } from 'three'
 import { data, isLang, resolvePath, t, type Lang, type MenuItem } from './lib/data'
-import { MENU_ARMS, type Phase } from './scene/Octopus'
+import { useOrientationGaze } from './lib/gaze'
+import { MAX_PITCH, MAX_YAW, MENU_ARMS, type Phase } from './scene/Octopus'
 import { labelDelay } from './scene/intro'
 import { Scene } from './scene/Scene'
 import { TentacleLabel, type LabelState } from './scene/TentacleLabel'
@@ -63,6 +64,7 @@ export default function App() {
 
   const reducedMotion = usePrefersReducedMotion()
   const pointer = usePointer()
+  const gaze = useOrientationGaze(MAX_YAW, MAX_PITCH)
   const hovered = useRef<number | null>(null)
   const [eating, setEating] = useState<number | null>(null)
   const [gulped, setGulped] = useState(false)
@@ -135,6 +137,7 @@ export default function App() {
             eating={eating}
             hovered={hovered}
             pointer={pointer}
+            gaze={gaze}
             reducedMotion={reducedMotion}
             onGulp={() => setGulped(true)}
             onEaten={onEaten}
