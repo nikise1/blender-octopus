@@ -3,6 +3,7 @@
 ## Git
 
 - Don't work on the `main` branch. Before making changes, create or switch to a feature branch (for example `feature/<topic>`), and commit there. `main` should stay identical to `origin/main`.
+- Pull requests also get merged on GitHub, so `origin/main` can move ahead. To merge a branch, run `git fetch`, rebase the branch onto `origin/main`, rebuild, then fast-forward `main` and push it.
 
 ## Blender
 
@@ -23,6 +24,10 @@
 ## Web
 
 - The site lives in `web/` (Vite, React, React Three Fiber). Run `npm run dev` to develop and `npm run build` to type-check and build.
+- Vite allows only one dev server per project. If `npm run dev` reports another dev process, use the URL it prints (usually http://localhost:5179/) instead of starting a second one.
+- `npm run lint` runs oxlint. The project doesn't use Prettier, so don't reformat files with it.
+- The intro timeline (tentacles, body, eyes, labels, background, camera) is in `web/src/scene/intro.ts`. The camera move is `IntroCamera` in `web/src/scene/Scene.tsx`, which also sets the resting camera distance and angle.
+- To check the intro, reload the page and take screenshots about 0.25 s apart, since a single screenshot misses most of it. The menu labels only finish fading in after about 5 s.
 - After exporting `web/public/models/octopus.glb`, compress it with `npx @gltf-transform/cli@4 meshopt`, not `optimize`, which drops the `Tip_*` and `Mouth` empties the app needs.
 
 ## Saving
