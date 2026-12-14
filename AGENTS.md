@@ -23,7 +23,9 @@
 
 ## Web
 
-- The site lives in `web/` (Vite, React, React Three Fiber). Run `npm run dev` to develop and `npm run build` to type-check and build.
+- The site lives in `web/` (Vite, React, React Three Fiber). Run `npm run dev` to develop and `npm run build` to type-check and build. Run npm commands from `web/`; the repo root has no `package.json`.
+- The intro timeline in `web/src/scene/intro.ts` has a test with no npm script. From `web/`, run `node --experimental-strip-types --test test/intro.test.mjs`.
+- To check the intro in the browser, reload the page fully, because hot reload doesn't replay it and can leave the scene blank. Then take screenshots at set times after the load.
 - Vite allows only one dev server per project. If `npm run dev` reports another dev process, use the URL it prints (usually http://localhost:5179/) instead of starting a second one.
 - `npm run lint` runs oxlint. The project doesn't use Prettier, so don't reformat files with it.
 - The intro timeline (tentacles, body, eyes, labels, background, camera) is in `web/src/scene/intro.ts`. The camera move is `IntroCamera` in `web/src/scene/Scene.tsx`, which also sets the resting camera distance and angle.
