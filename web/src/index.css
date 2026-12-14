@@ -24,9 +24,9 @@ body,
 }
 
 body {
-  /* Strip above the waterline only. #26205e is the night indigo (#1a1640) one step lighter, so the sky
-     sits just above the sea. The hold ends at the waterline (Scene elevation: ~6% landscape, ~4.5% portrait). */
-  --sky: #26205e;
+  /* Strip above the waterline only. #355bb6 is a lighter blue than the purple sea (#1a1640).
+     The hold ends at the waterline (Scene elevation: ~6% landscape, ~4.5% portrait). */
+  --sky: #355bb6;
   --sky-hold: 5%;
   --sky-end: 6.2%;
   background:
