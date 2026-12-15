@@ -14,7 +14,7 @@ A 3D octopus for the portfolio site. It shows the same data as the old Flash cha
   - [`export_glb.py`](blender/export_glb.py): writes `web/public/models/octopus.glb`. It is then compressed with `gltf-transform meshopt` (1.3 MB → 261 KB). Don't use `optimize`: it prunes the `Tip_*`/`Mouth` empties and merges the eyes.
   - [`check_headless.py`](blender/check_headless.py): runs build → rig → rig → export on a scratch copy and renders rest and posed previews.
 - Web app in [`web/`](web/) (`npm install`, `npm run dev`, `npm run build`):
-  - [`scene/Octopus.tsx`](web/src/scene/Octopus.tsx): idle travelling-wave sway, labels gently attracted to a nearby pointer with CCD IK ([`lib/ik.ts`](web/src/lib/ik.ts)) and held still during a rollover, eyes that follow the pointer and blink, `Breathe` morph, and the eat sequence (arc to `Mouth`, other arms curl, `Gulp` morph plus squint).
+  - [`scene/Octopus.tsx`](web/src/scene/Octopus.tsx): idle travelling-wave sway, labels gently attracted to a nearby pointer with CCD IK ([`lib/ik.ts`](web/src/lib/ik.ts)) and held still during a rollover, eyes that follow the pointer and blink, `Breathe` morph, and the eat sequence (the arm curls down and under to the mouth at the bottom centre, other arms curl down, `Gulp` morph plus squint).
   - [`scene/TentacleLabel.tsx`](web/src/scene/TentacleLabel.tsx): drei `<Html>` buttons portalled into `Tip_0…6`. [`scene/Scene.tsx`](web/src/scene/Scene.tsx) fits the camera (higher on portrait screens), adds lights and sparkles, shifts the octopus left when the panel is open, and runs a screen-space pass that keeps labels from overlapping and inside the viewport.
   - [`ui/ContentPanel.tsx`](web/src/ui/ContentPanel.tsx): Back, breadcrumbs, submenu lists with thumbnails, video (`<video>` with mp4/webm), gallery, description, launch (popup, `_self/../x` links, `_self/es` language switch).
   - [`App.tsx`](web/src/App.tsx): routes `/:lang/:menu/...` (cookie remembers the language, unknown paths go to `/:lang`), Esc for Back, reduced motion opens items without the eat animation, and a plain nav fallback without WebGL.
@@ -122,8 +122,8 @@ glTF node names from Blender: `Octopus_Body` (skinned mesh, morphs `Gulp` and `B
 
 ### Eat sequence (on click or Enter)
 
-1. Lock input. The chosen tentacle's IK target follows a Bezier arc from its tip to `Mouth`, and the label rides along with it.
-2. The other 6 tentacles recoil and curl in. This replaces the dragonflies flying away.
+1. Lock input. The chosen tentacle's IK target follows a Bezier arc from its tip downwards, then under the body to the mouth at the bottom centre (just below the `Head` bone's root), and the label rides along with it.
+2. The other 6 tentacles recoil and curl in and down. This replaces the dragonflies flying away.
 3. At the mouth, the label scales to 0. `Gulp` goes 0→1→0 over about 400 ms, the eyes squint (scale), and there are a few bubbles.
 4. The camera eases so the octopus moves to the left third, like the chameleon on its branch. The content panel slides in from the right.
 5. **Content panel:**

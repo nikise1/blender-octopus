@@ -41,6 +41,8 @@ const N_ARMS = 8
 const BONES_PER_ARM = 10
 const EAT_REACH = 0.9 // seconds for the tentacle to carry the item to the mouth
 const EAT_GULP = 0.45 // seconds of gulping before the content opens
+// The mouth sits on the underside, at the centre where the arms meet: just below the Head bone's root.
+const MOUTH_BELOW_HEAD = 0.1
 export const MAX_YAW = 0.5 // radians the body turns towards a look target at the screen edge
 export const MAX_PITCH = 0.2
 // Arm roots undo most of the body's turn, so the tentacles (and the labels they hold) stay roughly in place.
@@ -81,7 +83,6 @@ interface Rig {
   head: Bone
   headRest: Quaternion
   eyes: { node: Object3D; rest: Quaternion; shown: Quaternion; scaleY: number }[]
-  mouth: Object3D
   body: SkinnedMesh
   gulp: number
   breathe: number
@@ -241,7 +242,6 @@ function buildRig(scene: Object3D): Rig {
     head,
     headRest: restPose(head).quaternion,
     eyes,
-    mouth: get('Mouth'),
     body,
     gulp: morphs.Gulp ?? -1,
     breathe: morphs.Breathe ?? -1,
@@ -250,6 +250,7 @@ function buildRig(scene: Object3D): Rig {
 }
 
 const UP = new Vector3(0, 1, 0)
+const DOWN = new Vector3(0, -1, 0)
 const RIGHT = new Vector3(1, 0, 0)
 const IDENTITY = new Quaternion()
 const rootCounter = new Quaternion()
@@ -382,8 +383,8 @@ export function Octopus(props: OctopusProps) {
       })
     }
     group.current?.updateMatrixWorld(true)
-    rig.mouth.getWorldPosition(mouthPos)
     head.getWorldPosition(headPos)
+    mouthPos.copy(headPos).addScaledVector(DOWN, MOUTH_BELOW_HEAD)
     toCam.copy(camDir).negate()
 
     rig.arms.forEach((arm, i) => {
@@ -391,15 +392,15 @@ export function Octopus(props: OctopusProps) {
       let follow = 7
       let hasTarget = false
       if (eating && i === a.eatArm) {
-        // The chosen tentacle carries its item along an arc up and over into the mouth.
-        arc.v3.copy(mouthPos).addScaledVector(toCam, 0.12)
-        arc.v1.copy(arc.v0).addScaledVector(UP, 1.3).addScaledVector(toCam, 0.8)
-        arc.v2.copy(arc.v3).addScaledVector(UP, 0.9).addScaledVector(toCam, 1.1)
+        // The chosen tentacle curls its item downwards, then on under the body and up into the mouth.
+        arc.v3.copy(mouthPos)
+        arc.v1.copy(arc.v0).addScaledVector(DOWN, 1.3).addScaledVector(toCam, 0.3)
+        arc.v2.copy(arc.v3).addScaledVector(DOWN, 1.0).addScaledVector(toCam, 0.5)
         arc.getPoint(smooth(Math.min(1, a.eatT / EAT_REACH)), target)
         follow = 14
         hasTarget = true
       } else if (eating && i < MENU_ARMS) {
-        const curl = tmpV.copy(restTip).sub(headPos).multiplyScalar(0.55).add(headPos).addScaledVector(UP, 0.5)
+        const curl = tmpV.copy(restTip).sub(headPos).multiplyScalar(0.55).add(headPos).addScaledVector(DOWN, 0.5)
         target.copy(restTip).lerp(curl, 0.7 * smooth(Math.min(1, a.eatT / 0.35)))
         hasTarget = true
       } else if (i === rollover) {
